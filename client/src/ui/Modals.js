@@ -143,19 +143,19 @@ export class Modals {
     this.showTradeModal = true;
     this.inspectedTileId = null;
     this.showMyPropsModal = false;
-    this.render(this.lastState, this.myId);
+    this.render(this.lastState, this.myId, { force: true });
   }
 
   openMyProps() {
     this.showMyPropsModal = true;
     this.inspectedTileId = null;
     this.showTradeModal = false;
-    this.render(this.lastState, this.myId);
+    this.render(this.lastState, this.myId, { force: true });
   }
 
   openHelp() {
     this.showHelpModal = true;
-    this.render(this.lastState, this.myId);
+    this.render(this.lastState, this.myId, { force: true });
   }
 
   closeAll() {
@@ -163,14 +163,25 @@ export class Modals {
     this.showTradeModal = false;
     this.showMyPropsModal = false;
     this.showHelpModal = false;
-    this.render(this.lastState, this.myId);
+    this.render(this.lastState, this.myId, { force: true });
   }
 
-  render(state, myId) {
+  render(state, myId, { force = false } = {}) {
     this.lastState = state;
     this.myId = myId;
     if (!state || state.phase === PHASES.LOBBY) {
       return; // LobbyModal owns modalRoot during lobby
+    }
+
+    // Do NOT wipe an open interactive Trade or Help modal when background STATE_SYNC arrives
+    // (e.g. chat messages, emotes, or other players' rolls) unless game ended or auction started!
+    if (
+      !force &&
+      (this.showTradeModal || this.showHelpModal) &&
+      state.phase !== PHASES.GAME_OVER &&
+      state.phase !== PHASES.AUCTION
+    ) {
+      return;
     }
 
     const parts = [];

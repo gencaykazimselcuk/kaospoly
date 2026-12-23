@@ -12,7 +12,7 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3001;
 const BOT_STEP_DELAY_MS = 1050;
-const STALE_ROOM_MS = 10 * 60 * 1000;
+const STALE_ROOM_MS = 5 * 60 * 1000;
 
 const app = express();
 const server = http.createServer(app);
@@ -48,9 +48,16 @@ function clearBotTimer(roomCode) {
 }
 
 function scheduleBotIfNeeded(room) {
-  clearBotTimer(room.roomCode);
-  if (!rooms.has(room.roomCode)) return;
-  if (!room.needsBotAction()) return;
+  if (!rooms.has(room.roomCode)) {
+    clearBotTimer(room.roomCode);
+    return;
+  }
+  if (!room.needsBotAction()) {
+    clearBotTimer(room.roomCode);
+    return;
+  }
+  // Do NOT cancel & restart an already-scheduled bot timer when unrelated events (chat/emotes) arrive!
+  if (botTimers.has(room.roomCode)) return;
 
   const timer = setTimeout(() => {
     botTimers.delete(room.roomCode);

@@ -133,6 +133,15 @@ export class LobbyModal {
       this.draftBoard = JSON.parse(JSON.stringify(state.boardConfig));
     }
 
+    // Do NOT wipe customizer text inputs while host is actively typing in the Board tab!
+    if (this.tab === 'board' && this.rootEl.querySelector('.customizer-grid')) {
+      const pTab = this.rootEl.querySelector('#tab-players');
+      if (pTab) pTab.textContent = `👥 Oyuncular (${state.players.length}/${MAX_PLAYERS})`;
+      const sBtn = this.rootEl.querySelector('#btn-start-game');
+      if (sBtn) sBtn.disabled = state.players.length < 2;
+      return;
+    }
+
     this._renderRoomLobby(state, myId);
   }
 

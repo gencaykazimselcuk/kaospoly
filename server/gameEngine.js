@@ -109,7 +109,7 @@ export class GameRoom {
       ...payload,
     };
     this.recentEvents.push(event);
-    if (this.recentEvents.length > 50) {
+    if (this.recentEvents.length > 15) {
       this.recentEvents.shift();
     }
     if (this.onEvent) {
@@ -1753,6 +1753,8 @@ export class GameRoom {
         auction.highestBidderId === auction.activeIds[0])
     ) {
       this._resolveAuction();
+    } else {
+      this._resetTurnTimer(AUCTION_TIMEOUT_MS);
     }
     return { ok: true };
   }
@@ -1955,6 +1957,8 @@ export class GameRoom {
     if (!allowedPhase) {
       return { ok: false, error: 'Bu aşamada avantaj kartı kullanılamaz.' };
     }
+    this.autoEndAt = null;
+    this._resetTurnTimer(TURN_DURATION_MS);
 
     const targetTileId =
       typeof target === 'number'

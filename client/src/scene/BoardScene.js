@@ -1,7 +1,7 @@
 // KaosPoly 3D Luxury Tabletop Board Scene (Three.js 0.174+)
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   COLOR_GROUPS,
   createDefaultBoardConfig,
@@ -283,12 +283,14 @@ function drawWrappedText(ctx, text, cx, startY, maxWidth, lineHeight, maxLines =
   });
 }
 
-function createTileTexture(tile, currencySymbol = '₺K') {
+function createTileTexture(tile, currencySymbol = '₺') {
   const size = 512;
+  const outSize = 256; // 75% lower GPU VRAM while staying crisp on tabletop
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = outSize;
+  canvas.height = outSize;
   const ctx = canvas.getContext('2d');
+  ctx.scale(outSize / size, outSize / size);
 
   const isProperty = tile.type === 'property';
   const isTransit = isProperty && tile.group === 'transit';
@@ -408,16 +410,18 @@ function createTileTexture(tile, currencySymbol = '₺K') {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = 4;
   return tex;
 }
 
 function createArenaMatTexture(themeName = 'Kaos Şehri') {
   const size = 1024;
+  const outSize = 512; // 75% lower GPU VRAM
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = outSize;
+  canvas.height = outSize;
   const ctx = canvas.getContext('2d');
+  ctx.scale(outSize / size, outSize / size);
 
   // Deep luxury velvet emerald-slate radial gradient
   const grad = ctx.createRadialGradient(size / 2, size / 2, 80, size / 2, size / 2, size * 0.72);
@@ -626,8 +630,8 @@ export class BoardScene {
     const w = Math.max(1, containerEl.clientWidth || window.innerWidth);
     const h = Math.max(1, containerEl.clientHeight || window.innerHeight);
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     this.renderer.setSize(w, h);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -721,7 +725,7 @@ export class BoardScene {
     this._keyLight = new THREE.DirectionalLight('#fff5e6', 2.25);
     this._keyLight.position.set(11, 24, 13);
     this._keyLight.castShadow = true;
-    this._keyLight.shadow.mapSize.set(2048, 2048);
+    this._keyLight.shadow.mapSize.set(1024, 1024);
     this._keyLight.shadow.camera.near = 6;
     this._keyLight.shadow.camera.far = 55;
     const d = 14.5;
@@ -745,27 +749,18 @@ export class BoardScene {
   }
 
   _loadHDRI() {
-    const loader = new RGBELoader();
-    loader.load(
-      HDRI_URL,
-      (hdrTex) => {
-        if (this._disposed) {
-          hdrTex.dispose();
-          return;
-        }
-        const pmrem = new THREE.PMREMGenerator(this.renderer);
-        pmrem.compileEquirectangularShader();
-        const envRT = pmrem.fromEquirectangular(hdrTex);
-        this.scene.environment = envRT.texture;
-        this._envRT = envRT;
-        hdrTex.dispose();
-        pmrem.dispose();
-      },
-      undefined,
-      () => {
-        // Fallback studio lights already active
-      }
-    );
+    // Lightweight procedural studio IBL (zero 16MB float HDRI VRAM / zero network stall)
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const envScene = new RoomEnvironment();
+      const envRT = pmrem.fromScene(envScene, 0.04);
+      this.scene.environment = envRT.texture;
+      this._envRT = envRT;
+      envScene.dispose();
+      pmrem.dispose();
+    } catch {
+      // Fallback studio lights already active
+    }
   }
 
   _buildTabletop() {
@@ -1529,6 +1524,11 @@ export class BoardScene {
   _animate = () => {
     if (this._disposed) return;
     this._rafId = requestAnimationFrame(this._animate);
+
+    if (document.hidden) {
+      this._clock.getDelta();
+      return;
+    }
 
     const dt = Math.min(0.05, this._clock.getDelta());
     this._elapsed += dt;
