@@ -1,0 +1,28 @@
+{
+  "name": "kaospoly",
+  "version": "1.0.0",
+  "description": "3D Three.js online multiplayer Monopoly-style chaos board game with absurd penalties, rewards, and customizable board",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev:server": "node --watch server/index.js",
+    "dev:client": "vite --config client/vite.config.js",
+    "dev": "concurrently -n srv,web -c blue,magenta \"npm run dev:server\" \"npm run dev:client\"",
+    "build": "vite build --config client/vite.config.js",
+    "start": "node server/index.js",
+    "test": "node --test server/gameEngine.test.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1",
+    "socket.io-client": "^4.8.1",
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "vite": "^6.2.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
