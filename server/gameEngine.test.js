@@ -565,3 +565,24 @@ test('8. Bot AI plays complete turns and auctions cleanly without getting stuck'
   }
   assert.equal(room.turnNumber >= 4, true);
 });
+
+test('9. 25s turn timeout auto-advances to next player & Emote 20/5min rate limit enforced', () => {
+  const { room } = createStartedRoom(2);
+  const [p1, p2] = room.players;
+
+  // Simulate 25s timeout on p1 WAITING_ROLL -> auto-skips to p2
+  room.turnExpiresAt = Date.now() - 100;
+  const tRes = room.tickTimers(Date.now());
+  assert.equal(tRes.acted, true);
+  assert.equal(tRes.reason, 'timeout_skip_turn');
+  assert.equal(room.currentPlayer.id, p2.id);
+
+  // Emote limit: 20 allowed in 5 min, 21st rejected
+  for (let i = 0; i < 20; i++) {
+    const r = room.sendEmote(p1.id, 'battin');
+    assert.equal(r.ok, true);
+  }
+  const blocked = room.sendEmote(p1.id, 'battin');
+  assert.equal(blocked.ok, false);
+  assert.match(blocked.error, /limit/i);
+});

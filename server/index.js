@@ -57,9 +57,13 @@ function scheduleBotIfNeeded(room) {
     const currentRoom = rooms.get(room.roomCode);
     if (!currentRoom || !currentRoom.needsBotAction()) return;
 
-    const result = currentRoom.runBotStep();
-    if (result.acted) {
-      broadcastState(currentRoom);
+    try {
+      const result = currentRoom.runBotStep();
+      if (result.acted) {
+        broadcastState(currentRoom);
+      }
+    } catch (err) {
+      console.error('[KaosPoly] Bot step error:', err);
     }
   }, BOT_STEP_DELAY_MS);
 
@@ -86,13 +90,20 @@ function handleAction(socket, cb, fn) {
     socket.emit(EVENTS.ERROR, err);
     return safeCb(cb, err);
   }
-  const result = fn(ctx.room, ctx.playerId);
-  if (!result?.ok) {
-    socket.emit(EVENTS.ERROR, result);
-    return safeCb(cb, result);
+  try {
+    const result = fn(ctx.room, ctx.playerId);
+    if (!result?.ok) {
+      socket.emit(EVENTS.ERROR, result);
+      return safeCb(cb, result);
+    }
+    broadcastState(ctx.room);
+    return safeCb(cb, { ...result, state: ctx.room.getPublicState() });
+  } catch (err) {
+    console.error('[KaosPoly] Action error:', err);
+    const fail = { ok: false, error: 'İşlem sırasında beklenmeyen bir hata oluştu.' };
+    socket.emit(EVENTS.ERROR, fail);
+    return safeCb(cb, fail);
   }
-  broadcastState(ctx.room);
-  return safeCb(cb, { ...result, state: ctx.room.getPublicState() });
 }
 
 // Health check
@@ -333,13 +344,24 @@ io.on('connection', (socket) => {
 const turnTickInterval = setInterval(() => {
   const now = Date.now();
   for (const room of rooms.values()) {
-    const res = room.tickTimers(now);
-    if (res.acted) {
-      broadcastState(room);
+    try {
+      const res = room.tickTimers(now);
+      if (res.acted) {
+        broadcastState(room);
+      }
+    } catch (err) {
+      console.error('[KaosPoly] Timer tick error:', err);
     }
   }
 }, 500);
 turnTickInterval.unref();
+
+process.on('uncaughtException', (err) => {
+  console.error('[KaosPoly] Uncaught exception:', err);
+});
+process.on('unhandledRejection', (err) => {
+  console.error('[KaosPoly] Unhandled rejection:', err);
+});
 
 // Cleanup stale rooms where all humans have left for > 10 minutes
 const cleanupInterval = setInterval(() => {

@@ -45,7 +45,10 @@ function makeId(prefix) {
 }
 
 export const TURN_DURATION_MS = 25_000;
-export const AUTO_END_DELAY_MS = 3_500;
+export const AUCTION_TIMEOUT_MS = 15_000;
+export const AUTO_END_DELAY_MS = 4_000;
+export const EMOTE_WINDOW_MS = 5 * 60 * 1000;
+export const EMOTE_LIMIT_PER_WINDOW = 20;
 
 export class GameRoom {
   constructor(options = {}) {
@@ -187,6 +190,8 @@ export class GameRoom {
   }
 
   _publicPlayer(p) {
+    const now = Date.now();
+    const recentEmotes = (p.emoteTimestamps || []).filter((ts) => now - ts < EMOTE_WINDOW_MS);
     return {
       id: p.id,
       name: p.name,
@@ -203,6 +208,7 @@ export class GameRoom {
       badges: [...p.badges],
       buffs: { ...p.buffs },
       debuffs: { ...p.debuffs },
+      emotesLeft: Math.max(0, EMOTE_LIMIT_PER_WINDOW - recentEmotes.length),
     };
   }
 
@@ -1029,6 +1035,7 @@ export class GameRoom {
         hagglerActive,
       };
       this.phase = PHASES.BUY_DECISION;
+      this._resetTurnTimer(TURN_DURATION_MS);
       return;
     }
 
@@ -1663,6 +1670,7 @@ export class GameRoom {
       passedIds: [],
     };
     this.phase = PHASES.AUCTION;
+    this._resetTurnTimer(AUCTION_TIMEOUT_MS);
 
     this._log(
       `${tile.name} için AÇIK ARTIRMA başladı! Başlangıç teklifi: ${startingBid}`,
@@ -1705,6 +1713,7 @@ export class GameRoom {
     auction.highestBid = amount;
     auction.highestBidderId = playerId;
     if (!player.isBot) this._touchHumanActivity();
+    this._resetTurnTimer(AUCTION_TIMEOUT_MS);
 
     this._log(`${player.name} açık artırmada ${amount} teklif verdi!`, '🔨');
     this._emit('auction_bid', {
@@ -2639,10 +2648,24 @@ export class GameRoom {
     if (!player) return { ok: false, error: 'Oyuncu bulunamadı.' };
     const emote = EMOTES.find((e) => e.id === emoteId);
     if (!emote) return { ok: false, error: 'Geçersiz emote.' };
+
+    const now = Date.now();
+    if (!Array.isArray(player.emoteTimestamps)) player.emoteTimestamps = [];
+    player.emoteTimestamps = player.emoteTimestamps.filter((ts) => now - ts < EMOTE_WINDOW_MS);
+    if (player.emoteTimestamps.length >= EMOTE_LIMIT_PER_WINDOW) {
+      const oldest = player.emoteTimestamps[0];
+      const waitSec = Math.max(1, Math.ceil((EMOTE_WINDOW_MS - (now - oldest)) / 1000));
+      return {
+        ok: false,
+        error: `Emote limitin doldu! (5 dk'da en fazla ${EMOTE_LIMIT_PER_WINDOW} emote — ${waitSec} sn bekle)`,
+      };
+    }
+    player.emoteTimestamps.push(now);
+
     if (!player.isBot) this._touchHumanActivity();
     const entry = {
       id: makeId('em'),
-      ts: Date.now(),
+      ts: now,
       playerId: player.id,
       playerName: player.name,
       color: player.color,
@@ -2654,16 +2677,36 @@ export class GameRoom {
     this.chatLog.push(entry);
     if (this.chatLog.length > 40) this.chatLog.shift();
     const msg = this._emit('emote', entry);
-    return { ok: true, emote: msg };
+    return {
+      ok: true,
+      emote: msg,
+      emotesLeft: Math.max(0, EMOTE_LIMIT_PER_WINDOW - player.emoteTimestamps.length),
+    };
   }
 
   tickTimers(now = Date.now()) {
     if (this.phase === PHASES.LOBBY || this.phase === PHASES.GAME_OVER) {
       return { acted: false };
     }
+
+    // Handle auction timeout even if the turn owner is a bot!
+    if (this.phase === PHASES.AUCTION && this.auction && this.turnExpiresAt && now >= this.turnExpiresAt) {
+      const toPass = this.auction.activeIds.filter((id) => id !== this.auction.highestBidderId);
+      if (toPass.length > 0) {
+        this.auctionPass(toPass[0]);
+        if (this.phase === PHASES.AUCTION) {
+          this._resetTurnTimer(4_000);
+        }
+        return { acted: true, reason: 'timeout_auction_pass' };
+      }
+      this._resolveAuction();
+      return { acted: true, reason: 'timeout_auction_resolve' };
+    }
+
     const cur = this.currentPlayer;
     if (!cur || cur.isBot) return { acted: false };
 
+    // Smooth auto-pass after landing action completes
     if (
       this.autoEndAt &&
       now >= this.autoEndAt &&
@@ -2677,33 +2720,26 @@ export class GameRoom {
       return { acted: true, reason: 'auto_end' };
     }
 
+    // Hard 25-second turn timeout -> automatically moves turn forward cleanly!
     if (this.turnExpiresAt && now >= this.turnExpiresAt) {
       if (this.phase === PHASES.WAITING_ROLL) {
-        this._log(`⏱️ ${cur.name} süresi doldu — otomatik zar atılıyor!`, '⏱️');
-        this.rollDice(cur.id);
-        return { acted: true, reason: 'timeout_roll' };
+        this._log(`⏱️ ${cur.name} 25 saniyede hamle yapmadı — sıra otomatik diğer oyuncuya geçiyor!`, '⏱️');
+        this.canRollAgain = false;
+        this.pendingBuild = null;
+        this._advanceTurnToNextAlive();
+        return { acted: true, reason: 'timeout_skip_turn' };
       }
       if (this.phase === PHASES.BUY_DECISION && this.pendingBuy) {
-        this._log(`⏱️ ${cur.name} süresi doldu — açık artırmaya geçiliyor!`, '⏱️');
+        this._log(`⏱️ ${cur.name} süresi doldu — satın almadı, açık artırmaya geçiliyor!`, '⏱️');
         this.declineBuy(cur.id);
         return { acted: true, reason: 'timeout_decline' };
       }
-      if (this.phase === PHASES.AUCTION && this.auction) {
-        const toPass = this.auction.activeIds.filter((id) => id !== this.auction.highestBidderId);
-        if (toPass.length > 0) {
-          this.auctionPass(toPass[0]);
-          return { acted: true, reason: 'timeout_auction_pass' };
-        }
-      }
       if (this.phase === PHASES.TURN_ACTIONS) {
-        if (this.canRollAgain) {
-          this.rollDice(cur.id);
-          return { acted: true, reason: 'timeout_reroll' };
-        }
         if (cur.money < 0) {
           this.declareBankruptcy(cur.id);
           return { acted: true, reason: 'timeout_bankrupt' };
         }
+        this.canRollAgain = false;
         this.pendingBuild = null;
         this.endTurn(cur.id);
         return { acted: true, reason: 'timeout_end_turn' };

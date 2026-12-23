@@ -15,6 +15,7 @@ export class HudManager {
     this.rootEl = rootEl;
     this.cb = callbacks;
     this.muted = false;
+    this.autoCamera = true;
     this.logCollapsed = false;
     this.chatCollapsed = false;
     this.lastState = null;
@@ -79,10 +80,15 @@ export class HudManager {
       : '';
 
     const rosterHtml = state.players.map((p, idx) => {
-      const ownedCount = Object.values(state.properties || {}).filter((pr) => pr.ownerId === p.id).length;
+      const ownedProps = Object.entries(state.properties || {}).filter(([, pr]) => pr.ownerId === p.id);
+      const propWealth = ownedProps.reduce((sum, [tid, pr]) => {
+        const t = state.boardConfig.tiles[Number(tid)];
+        return sum + (t ? (pr.mortgaged ? Math.floor(t.price * 0.5) : t.price) + pr.level * (t.buildCost || 0) : 0);
+      }, 0);
+      const netWorth = p.money + propWealth;
       const isActive = idx === state.currentPlayerIndex && state.phase !== PHASES.GAME_OVER;
       const tags = [];
-      tags.push(`<span class="mini-tag">🏠 ${ownedCount}</span>`);
+      tags.push(`<span class="mini-tag" title="Sahip olunan mülk / Toplam servet">🏠 ${ownedProps.length} · 💎 ${netWorth}${esc(sym)}</span>`);
       if (p.jailTurns > 0) tags.push(`<span class="mini-tag warn">🔒 Karantina (${p.jailTurns})</span>`);
       if (p.debuffs?.crabWalkTurns > 0) tags.push(`<span class="mini-tag warn">🦀 Ters (${p.debuffs.crabWalkTurns})</span>`);
       if (p.debuffs?.heavyWeightTurns > 0) tags.push(`<span class="mini-tag warn">🏋️ Ağır (${p.debuffs.heavyWeightTurns})</span>`);
@@ -198,6 +204,7 @@ export class HudManager {
         </div>
 
         <div class="top-bar-group">
+          <button id="hud-btn-autocam" class="btn btn-sm glass" title="Hamlelerde kamerayı otomatik odakla">${this.autoCamera ? '🎯 Oto-Kamera' : '✋ Serbest'}</button>
           <button id="hud-btn-cam" class="btn btn-icon glass" title="Kamerayı Sıfırla (R)">🎥</button>
           <button id="hud-btn-mute" class="btn btn-icon glass" title="Ses Aç/Kapat">${this.muted ? '🔇' : '🔊'}</button>
           <button id="hud-btn-help" class="btn btn-icon glass" title="Kurallar & Kartlar">❓</button>
@@ -217,7 +224,7 @@ export class HudManager {
 
         <div class="chat-panel glass">
           <div class="log-header">
-            <span>💬 Sohbet & Emote</span>
+            <span>💬 Sohbet & Emote <span style="color:var(--accent-gold);margin-left:4px;" title="5 dakikada en fazla 20 emote">(${me?.emotesLeft ?? 20}/20)</span></span>
             <button id="hud-toggle-chat" class="btn btn-sm" style="padding:2px 7px;">${this.chatCollapsed ? 'Aç' : 'Gizle'}</button>
           </div>
           ${this.chatCollapsed ? '' : `
@@ -233,17 +240,17 @@ export class HudManager {
 
       <div class="bottom-dock-wrap">
         ${perksHtml}
-        <div class="action-dock glass-strong">
+        <div class="action-dock glass-strong ${isMyTurn ? 'my-turn-dock' : ''}">
           ${lastDiceHtml}
-          ${canRoll ? `<button id="act-roll" class="btn btn-primary btn-lg">🎲 ${state.canRollAgain ? 'ÇİFT! Tekrar Zar At' : 'ZAR AT'}</button>` : ''}
-          ${canPayBail ? `<button id="act-bail" class="btn btn-cyan">🔓 Kefaret Öde (${state.boardConfig.jailBail} ${esc(sym)})</button>` : ''}
-          ${canEndTurn ? `<button id="act-end-turn" class="btn btn-emerald btn-lg">✅ ${state.autoEndAt ? 'Hemen Geç (Oto...)' : 'Turu Bitir'}</button>` : ''}
+          ${canRoll ? `<button id="act-roll" class="btn btn-roll-hero">🎲 ${state.canRollAgain ? 'ÇİFT! TEKRAR ZAR AT' : 'ZAR AT'} <span class="kbd-hint">SPACE</span></button>` : ''}
+          ${canPayBail ? `<button id="act-bail" class="btn btn-cyan">🔓 Kefaret (${state.boardConfig.jailBail}${esc(sym)})</button>` : ''}
+          ${canEndTurn ? `<button id="act-end-turn" class="btn btn-emerald btn-lg">⏭️ ${state.autoEndAt ? 'Hemen Geç (Oto...)' : 'Turu Bitir'}</button>` : ''}
           ${inDebt ? `<span class="mini-tag warn" style="font-size:0.84rem;padding:6px 10px;">⚠️ Borçtasın! Mülkünü ipotek et veya iflas et.</span>` : ''}
-          ${inDebt ? `<button id="act-bankrupt" class="btn btn-danger">💀 İflas İlan Et</button>` : ''}
-          ${canTrade ? `<button id="act-trade" class="btn">🤝 Takas</button>` : ''}
+          ${inDebt ? `<button id="act-bankrupt" class="btn btn-danger">💀 İflas Et</button>` : ''}
+          ${canTrade ? `<button id="act-trade" class="btn btn-purple">🤝 Takas</button>` : ''}
           ${myOwnedProps.length > 0 ? `<button id="act-my-props" class="btn">🏙️ Mülklerim (${myOwnedProps.length})</button>` : ''}
           ${!isMyTurn && state.phase !== PHASES.GAME_OVER && state.phase !== PHASES.AUCTION
-            ? `<span style="font-size:0.85rem;color:var(--text-muted);padding:0 8px;">⏳ ${esc(cur?.name || 'Rakip')} hamlesini yapıyor...</span>`
+            ? `<span style="font-size:0.86rem;color:var(--text-muted);padding:0 10px;">⏳ <strong style="color:${esc(cur?.color || '#fff')};">${esc(cur?.name || 'Rakip')}</strong> hamlesini yapıyor...</span>`
             : ''
           }
         </div>
@@ -267,6 +274,11 @@ export class HudManager {
 
     // Bind events
     this.rootEl.querySelector('#hud-room-code')?.addEventListener('click', () => this.cb.onCopyInvite(state.roomCode));
+    this.rootEl.querySelector('#hud-btn-autocam')?.addEventListener('click', () => {
+      this.autoCamera = !this.autoCamera;
+      this.cb.onToggleAutoCamera?.(this.autoCamera);
+      this.render(state, myId);
+    });
     this.rootEl.querySelector('#hud-btn-cam')?.addEventListener('click', () => this.cb.onResetCamera());
     this.rootEl.querySelector('#hud-btn-mute')?.addEventListener('click', () => {
       this.muted = !this.muted;

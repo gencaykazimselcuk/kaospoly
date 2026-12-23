@@ -230,31 +230,40 @@ export class Modals {
     const pb = state.pendingBuy;
     const tile = state.boardConfig.tiles[pb.tileId];
     const sym = state.boardConfig.currencySymbol;
+    const bNames = state.boardConfig.buildingNames;
     const me = state.players.find((p) => p.id === pb.playerId);
     const groupColor = tile.group && COLOR_GROUPS[tile.group] ? COLOR_GROUPS[tile.group].hex : '#64748b';
     const canAfford = (me?.money || 0) >= pb.discountedPrice;
     const hasDiscount = pb.discountedPrice < pb.price;
 
     return `
-      <div class="modal-floating-bottom glass-strong">
-        <div class="prop-color-bar" style="background:${groupColor};"></div>
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+      <div class="modal-floating-bottom glass-strong" style="border-color:${groupColor};">
+        <div class="deed-header" style="background:linear-gradient(135deg, ${groupColor}, rgba(15,23,42,0.88));">
           <div>
-            <div style="font-size:1.25rem;font-weight:900;">${esc(tile.name)}</div>
-            <div style="font-size:0.82rem;color:var(--text-muted);">${esc(tile.subtitle)} · Temel Kira: ${tile.baseRent} ${esc(sym)}</div>
+            <div style="font-size:0.72rem;opacity:0.85;text-transform:uppercase;letter-spacing:0.08em;">TAPU SÖZLÜĞÜ · #${pb.tileId}</div>
+            <div style="font-size:1.3rem;font-weight:900;">${esc(tile.name)}</div>
+            <div style="font-size:0.78rem;opacity:0.9;">${esc(tile.subtitle)}</div>
           </div>
           <div style="text-align:right;">
-            ${hasDiscount ? `<div style="font-size:0.75rem;text-decoration:line-through;color:var(--text-muted);">${pb.price} ${esc(sym)}</div>` : ''}
-            <div style="font-size:1.3rem;font-weight:900;color:var(--accent-gold);">${pb.discountedPrice} ${esc(sym)}</div>
-            ${hasDiscount ? `<div style="font-size:0.7rem;color:#38bdf8;">🤝 Pazarlık -%25</div>` : ''}
+            ${hasDiscount ? `<div style="font-size:0.75rem;text-decoration:line-through;opacity:0.75;">${pb.price} ${esc(sym)}</div>` : ''}
+            <div style="font-size:1.45rem;font-weight:900;color:#fef08a;">${pb.discountedPrice} ${esc(sym)}</div>
+            ${hasDiscount ? `<div style="font-size:0.7rem;color:#7dd3fc;">🤝 -%25 İndirim</div>` : ''}
           </div>
         </div>
+        ${tile.group !== 'transit' ? `
+          <div class="deed-mini-rents">
+            <div class="deed-rent-pill">Arsa<strong>${tile.baseRent}${esc(sym)}</strong></div>
+            <div class="deed-rent-pill">${esc(bNames[0])}<strong>${Math.round(tile.baseRent * 2.2)}${esc(sym)}</strong></div>
+            <div class="deed-rent-pill">${esc(bNames[1])}<strong>${Math.round(tile.baseRent * 4.2)}${esc(sym)}</strong></div>
+            <div class="deed-rent-pill">${esc(bNames[3])}<strong>${Math.round(tile.baseRent * 10)}${esc(sym)}</strong></div>
+          </div>
+        ` : `<div style="font-size:0.8rem;color:var(--text-muted);text-align:center;">Ulaşım Kirası: 1→${tile.baseRent}${esc(sym)} · 2→${tile.baseRent * 2}${esc(sym)} · 3→${tile.baseRent * 4}${esc(sym)} · 4→${tile.baseRent * 8}${esc(sym)}</div>`}
         <div style="display:flex;gap:10px;margin-top:14px;">
-          <button id="btn-buy-prop" class="btn btn-emerald" style="flex:1;" ${canAfford ? '' : 'disabled'}>
-            🏠 Satın Al (${pb.discountedPrice} ${esc(sym)})
+          <button id="btn-buy-prop" class="btn btn-emerald btn-lg" style="flex:1.2;" ${canAfford ? '' : 'disabled'}>
+            🏠 Satın Al (${pb.discountedPrice}${esc(sym)})
           </button>
           <button id="btn-decline-buy" class="btn btn-purple" style="flex:1;">
-            🔨 Açık Artırmaya Çıkar
+            🔨 Açık Artırma
           </button>
         </div>
       </div>
@@ -561,56 +570,92 @@ export class Modals {
 
     return `
       <div class="modal-backdrop modal-dismiss">
-        <div class="modal-card glass-strong">
+        <div class="modal-card wide glass-strong" style="width:min(820px,100%);">
           <div class="modal-title">
-            <span>🤝 Oyuncu Takası Teklif Et</span>
+            <span style="display:flex;align-items:center;gap:10px;">
+              <span>🤝 TAKAS MASASI</span>
+              <span class="mini-tag buff">Nakit + Arsa + Kart</span>
+            </span>
             <button class="btn btn-sm btn-close-modal">✕</button>
           </div>
 
-          <div style="display:flex;align-items:center;gap:10px;">
-            <span class="section-label">Kiminle:</span>
-            <select id="trade-partner" style="flex:1;">
+          <div style="display:flex;align-items:center;gap:10px;background:rgba(255,255,255,0.04);padding:10px 14px;border-radius:12px;">
+            <span class="section-label">Takas Ortağı:</span>
+            <select id="trade-partner" style="flex:1;font-weight:700;">
               ${others.map((o) => `<option value="${esc(o.id)}">${esc(o.name)} (${o.money} ${esc(sym)})</option>`).join('')}
             </select>
           </div>
 
-          <div class="grid-2">
-            <div class="section-box">
-              <div class="section-label">Senin Teklifin</div>
-              <label style="font-size:0.8rem;color:var(--text-muted);">Nakit (${esc(sym)})
-                <input id="trade-offer-money" type="number" min="0" max="${Math.max(0, me?.money || 0)}" value="0" style="width:100%;margin-top:4px;" />
-              </label>
-              <div class="section-label" style="margin-top:4px;">Mülklerin (Binasız)</div>
-              <div style="display:flex;flex-wrap:wrap;gap:5px;max-height:110px;overflow-y:auto;">
-                ${myUnbuilt.length
-                  ? myUnbuilt.map((t) => `<label class="mini-tag" style="cursor:pointer;"><input type="checkbox" class="tr-off-tile" value="${t.id}" /> ${esc(t.name)}</label>`).join('')
-                  : '<span style="font-size:0.78rem;color:var(--text-muted);">Mülk yok</span>'}
+          <div class="trade-layout">
+            <div class="trade-col" style="border-color:${esc(me?.color || 'rgba(255,255,255,0.16)')};">
+              <div class="trade-col-head">
+                <span style="color:${esc(me?.color || '#fff')};">● ${esc(me?.name || 'Sen')} (Vereceğin)</span>
+                <span style="font-size:0.8rem;color:#4ade80;">${me?.money || 0} ${esc(sym)}</span>
               </div>
-              <div class="section-label" style="margin-top:4px;">Avantaj Kartların</div>
-              <div style="display:flex;flex-wrap:wrap;gap:5px;">
-                ${(me?.perks || []).length
-                  ? me.perks.map((perkEntry, idx) => {
-                      const pid = typeof perkEntry === 'string' ? perkEntry : perkEntry?.id;
-                      const c = PERK_BY_ID[pid] || perkEntry;
-                      return `<label class="mini-tag buff" style="cursor:pointer;"><input type="checkbox" class="tr-off-perk" value="${idx}" /> ${esc(c?.emoji || '')} ${esc(c?.name || pid)}</label>`;
-                    }).join('')
-                  : '<span style="font-size:0.78rem;color:var(--text-muted);">Kart yok</span>'}
+              <div>
+                <div class="section-label" style="margin-bottom:4px;">Nakit Teklifi (${esc(sym)})</div>
+                <input id="trade-offer-money" type="number" min="0" max="${Math.max(0, me?.money || 0)}" value="0" style="width:100%;font-weight:800;" />
+                <div class="trade-quick-cash">
+                  <button type="button" class="btn btn-sm tr-add-cash" data-target="trade-offer-money" data-add="50">+50</button>
+                  <button type="button" class="btn btn-sm tr-add-cash" data-target="trade-offer-money" data-add="100">+100</button>
+                  <button type="button" class="btn btn-sm tr-add-cash" data-target="trade-offer-money" data-add="250">+250</button>
+                  <button type="button" class="btn btn-sm tr-add-cash" data-target="trade-offer-money" data-add="0">0</button>
+                </div>
+              </div>
+              <div>
+                <div class="section-label" style="margin-bottom:5px;">Binasız Mülklerin</div>
+                <div class="trade-chip-grid">
+                  ${myUnbuilt.length
+                    ? myUnbuilt.map((t) => {
+                        const col = t.group && COLOR_GROUPS[t.group] ? COLOR_GROUPS[t.group].hex : '#64748b';
+                        return `<label class="trade-pick-chip" style="border-left:4px solid ${col};"><input type="checkbox" class="tr-off-tile" value="${t.id}" /> ${esc(t.name)} <span style="opacity:0.65;">${t.price}${esc(sym)}</span></label>`;
+                      }).join('')
+                    : '<span style="font-size:0.78rem;color:var(--text-muted);">Uygun mülk yok</span>'}
+                </div>
+              </div>
+              <div>
+                <div class="section-label" style="margin-bottom:5px;">Avantaj Kartların</div>
+                <div class="trade-chip-grid">
+                  ${(me?.perks || []).length
+                    ? me.perks.map((perkEntry, idx) => {
+                        const pid = typeof perkEntry === 'string' ? perkEntry : perkEntry?.id;
+                        const c = PERK_BY_ID[pid] || perkEntry;
+                        return `<label class="trade-pick-chip"><input type="checkbox" class="tr-off-perk" value="${idx}" /> ${esc(c?.emoji || '')} ${esc(c?.name || pid)}</label>`;
+                      }).join('')
+                    : '<span style="font-size:0.78rem;color:var(--text-muted);">Kart yok</span>'}
+                </div>
               </div>
             </div>
 
-            <div class="section-box">
-              <div class="section-label">İstediğin Karşılık</div>
-              <label style="font-size:0.8rem;color:var(--text-muted);">Nakit (${esc(sym)})
-                <input id="trade-req-money" type="number" min="0" value="0" style="width:100%;margin-top:4px;" />
-              </label>
-              <div class="section-label" style="margin-top:4px;">Rakip Mülkleri</div>
-              <div id="trade-partner-props" style="display:flex;flex-wrap:wrap;gap:5px;max-height:110px;overflow-y:auto;"></div>
-              <div class="section-label" style="margin-top:4px;">Rakip Avantaj Kartları</div>
-              <div id="trade-partner-perks" style="display:flex;flex-wrap:wrap;gap:5px;"></div>
+            <div class="trade-swap-divider">⇄</div>
+
+            <div class="trade-col" style="border-color:rgba(56,189,248,0.45);">
+              <div class="trade-col-head">
+                <span id="trade-partner-title">● Rakip (İstediğin)</span>
+                <span id="trade-partner-cash" style="font-size:0.8rem;color:#4ade80;"></span>
+              </div>
+              <div>
+                <div class="section-label" style="margin-bottom:4px;">İstediğin Nakit (${esc(sym)})</div>
+                <input id="trade-req-money" type="number" min="0" value="0" style="width:100%;font-weight:800;" />
+                <div class="trade-quick-cash">
+                  <button type="button" class="btn btn-sm tr-add-cash" data-target="trade-req-money" data-add="50">+50</button>
+                  <button type="button" class="btn btn-sm tr-add-cash" data-target="trade-req-money" data-add="100">+100</button>
+                  <button type="button" class="btn btn-sm tr-add-cash" data-target="trade-req-money" data-add="250">+250</button>
+                  <button type="button" class="btn btn-sm tr-add-cash" data-target="trade-req-money" data-add="0">0</button>
+                </div>
+              </div>
+              <div>
+                <div class="section-label" style="margin-bottom:5px;">Rakip Mülkleri</div>
+                <div id="trade-partner-props" class="trade-chip-grid"></div>
+              </div>
+              <div>
+                <div class="section-label" style="margin-bottom:5px;">Rakip Kartları</div>
+                <div id="trade-partner-perks" class="trade-chip-grid"></div>
+              </div>
             </div>
           </div>
 
-          <button id="btn-send-trade" class="btn btn-primary" style="width:100%;">📨 Takas Teklifini Gönder</button>
+          <button id="btn-send-trade" class="btn btn-primary btn-lg" style="width:100%;">📨 Takas Teklifini Gönder</button>
         </div>
       </div>
     `;
@@ -769,12 +814,30 @@ export class Modals {
       });
     });
 
-    // Trade composer dynamic partner refresh
+    // Trade composer dynamic partner refresh + quick cash buttons
+    this.modalRoot.querySelectorAll('.tr-add-cash').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const inp = this.modalRoot.querySelector(`#${btn.dataset.target}`);
+        if (!inp) return;
+        const add = Number(btn.dataset.add);
+        inp.value = add === 0 ? 0 : Math.max(0, (Number(inp.value) || 0) + add);
+      });
+    });
+
     const partnerSel = this.modalRoot.querySelector('#trade-partner');
     if (partnerSel) {
+      const sym = state.boardConfig.currencySymbol;
       const populatePartner = () => {
         const partnerId = partnerSel.value;
         const partner = state.players.find((p) => p.id === partnerId);
+        const pTitle = this.modalRoot.querySelector('#trade-partner-title');
+        const pCash = this.modalRoot.querySelector('#trade-partner-cash');
+        if (pTitle && partner) {
+          pTitle.innerHTML = `<span style="color:${esc(partner.color)};">● ${esc(partner.name)}</span> (İstediğin)`;
+        }
+        if (pCash && partner) {
+          pCash.textContent = `${partner.money} ${sym}`;
+        }
         const pProps = Object.entries(state.properties || {})
           .filter(([, p]) => p.ownerId === partnerId && p.level === 0)
           .map(([id]) => state.boardConfig.tiles[Number(id)]);
@@ -782,15 +845,18 @@ export class Modals {
         const perksBox = this.modalRoot.querySelector('#trade-partner-perks');
         if (propsBox) {
           propsBox.innerHTML = pProps.length
-            ? pProps.map((t) => `<label class="mini-tag" style="cursor:pointer;"><input type="checkbox" class="tr-req-tile" value="${t.id}" /> ${esc(t.name)}</label>`).join('')
-            : '<span style="font-size:0.78rem;color:var(--text-muted);">Mülk yok</span>';
+            ? pProps.map((t) => {
+                const col = t.group && COLOR_GROUPS[t.group] ? COLOR_GROUPS[t.group].hex : '#64748b';
+                return `<label class="trade-pick-chip" style="border-left:4px solid ${col};"><input type="checkbox" class="tr-req-tile" value="${t.id}" /> ${esc(t.name)} <span style="opacity:0.65;">${t.price}${esc(sym)}</span></label>`;
+              }).join('')
+            : '<span style="font-size:0.78rem;color:var(--text-muted);">Uygun mülk yok</span>';
         }
         if (perksBox) {
           perksBox.innerHTML = (partner?.perks || []).length
             ? partner.perks.map((perkEntry, idx) => {
                 const pid = typeof perkEntry === 'string' ? perkEntry : perkEntry?.id;
                 const c = PERK_BY_ID[pid] || perkEntry;
-                return `<label class="mini-tag buff" style="cursor:pointer;"><input type="checkbox" class="tr-req-perk" value="${idx}" /> ${esc(c?.emoji || '')} ${esc(c?.name || pid)}</label>`;
+                return `<label class="trade-pick-chip"><input type="checkbox" class="tr-req-perk" value="${idx}" /> ${esc(c?.emoji || '')} ${esc(c?.name || pid)}</label>`;
               }).join('')
             : '<span style="font-size:0.78rem;color:var(--text-muted);">Kart yok</span>';
         }

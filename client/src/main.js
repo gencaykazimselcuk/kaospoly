@@ -15,6 +15,13 @@ const toastRoot = document.getElementById('toast-root');
 
 const net = new NetworkClient();
 let currentState = null;
+let autoCameraEnabled = true;
+
+const maybeFocusTile = (tileId) => {
+  if (autoCameraEnabled && typeof tileId === 'number') {
+    boardScene.focusTile(tileId);
+  }
+};
 
 // Initialize 3D Three.js Board Scene immediately so the 3D world spins/glows right behind the Lobby!
 const boardScene = new BoardScene(sceneContainer, {
@@ -123,6 +130,10 @@ const lobby = new LobbyModal(modalRoot, {
 
 const hud = new HudManager(hudRoot, {
   onCopyInvite: copyInvite,
+  onToggleAutoCamera: (enabled) => {
+    autoCameraEnabled = enabled;
+    soundFX.playClick();
+  },
   onResetCamera: () => {
     soundFX.playClick();
     boardScene.resetCamera();
@@ -261,9 +272,7 @@ net.on('event', (evt) => {
       }
       break;
     case 'player_moved': {
-      if (typeof evt.toTile === 'number') {
-        boardScene.focusTile(evt.toTile);
-      }
+      maybeFocusTile(evt.toTile);
       const ld = currentState?.lastDice;
       const diceTxt = ld && ld.playerId === evt.playerId ? `${ld.d1} + ${ld.d2}` : `${evt.steps} adım`;
       const extra = evt.direction === -1 ? ' (🦀 Ters Yön!)' : '';
@@ -303,9 +312,7 @@ net.on('event', (evt) => {
       break;
     case 'perk_used':
       soundFX.playPerk();
-      if (typeof evt.target?.tileId === 'number') {
-        boardScene.focusTile(evt.target.tileId);
-      }
+      maybeFocusTile(evt.target?.tileId);
       modals.showToast({
         category: 'perk',
         emoji: evt.emoji || '✨',
@@ -317,7 +324,7 @@ net.on('event', (evt) => {
       });
       break;
     case 'building_changed':
-      if (typeof evt.tileId === 'number') boardScene.focusTile(evt.tileId);
+      maybeFocusTile(evt.tileId);
       if (evt.action === 'demolish') {
         soundFX.playDemolish();
         modals.showToast({
@@ -348,7 +355,7 @@ net.on('event', (evt) => {
       }
       break;
     case 'teleport':
-      if (typeof evt.toTile === 'number') boardScene.focusTile(evt.toTile);
+      maybeFocusTile(evt.toTile);
       if (evt.vfx === 'ufo') soundFX.playUfo();
       else soundFX.playPerk();
       modals.showToast({
@@ -363,7 +370,7 @@ net.on('event', (evt) => {
       if (evt.fromPlayerId === net.playerId) soundFX.playRentPay();
       else if (evt.toPlayerId === net.playerId || evt.wiretapPlayerId === net.playerId) soundFX.playCashCount();
       else soundFX.playCash();
-      if (typeof evt.tileId === 'number') boardScene.focusTile(evt.tileId);
+      maybeFocusTile(evt.tileId);
       const notes = [];
       if (evt.shieldUsed) notes.push('🕶️ %50 kalkan');
       if (evt.wiretapPlayerId) notes.push(`⚡ ${playerName(evt.wiretapPlayerId)} %30 çaldı!`);
@@ -381,7 +388,7 @@ net.on('event', (evt) => {
       break;
     case 'property_bought':
       soundFX.playBuy();
-      if (typeof evt.tileId === 'number') boardScene.focusTile(evt.tileId);
+      maybeFocusTile(evt.tileId);
       modals.showToast({
         category: 'money',
         emoji: evt.viaAuction ? '🔨' : '🏠',
@@ -449,6 +456,18 @@ window.addEventListener('keydown', (e) => {
     modals.closeAll();
   } else if (e.key === 'r' || e.key === 'R') {
     boardScene.resetCamera();
+  } else if (e.code === 'Space' && currentState && currentState.phase !== PHASES.LOBBY) {
+    const cur = currentState.players[currentState.currentPlayerIndex];
+    if (cur?.id !== net.playerId) return;
+    if (currentState.phase === PHASES.WAITING_ROLL || (currentState.phase === PHASES.TURN_ACTIONS && currentState.canRollAgain)) {
+      e.preventDefault();
+      soundFX.playClick();
+      net.rollDice().catch(() => {});
+    } else if (currentState.phase === PHASES.TURN_ACTIONS && !currentState.pendingBuild && cur.money >= 0) {
+      e.preventDefault();
+      soundFX.playClick();
+      net.endTurn().catch(() => {});
+    }
   }
 });
 
