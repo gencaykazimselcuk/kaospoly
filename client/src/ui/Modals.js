@@ -160,9 +160,13 @@ export class Modals {
     else if (state.phase === PHASES.AUCTION && state.auction) {
       parts.push(this._buildAuctionHtml(state, myId));
     }
-    // 3. Buy Decision Floating Card (only for the deciding player)
-    else if (state.phase === PHASES.BUY_DECISION && state.pendingBuy?.playerId === myId) {
-      parts.push(this._buildBuyDecisionHtml(state));
+    // 3. Buy Decision Floating Card (active player gets buttons; other players see live spectator card!)
+    else if (state.phase === PHASES.BUY_DECISION && state.pendingBuy) {
+      if (state.pendingBuy.playerId === myId) {
+        parts.push(this._buildBuyDecisionHtml(state));
+      } else {
+        parts.push(this._buildSpectatorBuyHtml(state));
+      }
     }
 
     // 4. Incoming Trade Offer Banner (floating bottom-right/center)
@@ -221,6 +225,33 @@ export class Modals {
           <button id="btn-decline-buy" class="btn btn-purple" style="flex:1;">
             🔨 Açık Artırmaya Çıkar
           </button>
+        </div>
+      </div>
+    `;
+  }
+
+  _buildSpectatorBuyHtml(state) {
+    const pb = state.pendingBuy;
+    const tile = state.boardConfig.tiles[pb.tileId];
+    const actor = state.players.find((p) => p.id === pb.playerId);
+    const sym = state.boardConfig.currencySymbol;
+    const groupColor = tile.group && COLOR_GROUPS[tile.group] ? COLOR_GROUPS[tile.group].hex : '#64748b';
+    const hasDiscount = pb.discountedPrice < pb.price;
+
+    return `
+      <div class="modal-floating-bottom glass-strong" style="border-color:${esc(actor?.color || 'rgba(255,255,255,0.2)')};">
+        <div class="prop-color-bar" style="background:${groupColor};"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+          <div>
+            <div style="font-size:0.82rem;color:var(--text-muted);margin-bottom:2px;">
+              🤔 <strong style="color:${esc(actor?.color || '#fff')};">${esc(actor?.name || 'Oyuncu')}</strong> satın alma kararı veriyor...
+            </div>
+            <div style="font-size:1.15rem;font-weight:900;">#${pb.tileId} ${esc(tile.name)}</div>
+          </div>
+          <div style="text-align:right;">
+            ${hasDiscount ? `<div style="font-size:0.72rem;text-decoration:line-through;color:var(--text-muted);">${pb.price} ${esc(sym)}</div>` : ''}
+            <div style="font-size:1.2rem;font-weight:900;color:var(--accent-gold);">${pb.discountedPrice} ${esc(sym)}</div>
+          </div>
         </div>
       </div>
     `;

@@ -236,10 +236,39 @@ net.on('state', (state) => {
 net.on('event', (evt) => {
   boardScene.handleGameEvent(evt, currentState);
 
+  const sym = currentState?.boardConfig?.currencySymbol || '₺K';
+  const playerName = (id) => currentState?.players?.find((p) => p.id === id)?.name || 'Oyuncu';
+  const tileName = (id) => currentState?.boardConfig?.tiles?.[id]?.name || `Kare #${id}`;
+
   switch (evt.type) {
     case 'dice_rolled':
       soundFX.playDice();
+      if (evt.inJail && !evt.isDouble) {
+        modals.showToast({
+          category: 'info',
+          emoji: '🎲',
+          title: `${playerName(evt.playerId)} zar attı: ${evt.d1} + ${evt.d2}`,
+          description: 'Karantina devam ediyor (çift gelmedi).',
+          durationMs: 2800,
+        });
+      }
       break;
+    case 'player_moved': {
+      if (typeof evt.toTile === 'number') {
+        boardScene.focusTile(evt.toTile);
+      }
+      const ld = currentState?.lastDice;
+      const diceTxt = ld && ld.playerId === evt.playerId ? `${ld.d1} + ${ld.d2}` : `${evt.steps} adım`;
+      const extra = evt.direction === -1 ? ' (🦀 Ters Yön!)' : '';
+      modals.showToast({
+        category: 'info',
+        emoji: '🎲',
+        title: `${playerName(evt.playerId)} → ${tileName(evt.toTile)}`,
+        description: `Zar: ${diceTxt}${extra}`,
+        durationMs: 3000,
+      });
+      break;
+    }
     case 'card_popup':
       if (evt.category === 'penalty') soundFX.playPenalty();
       else if (evt.category === 'chaos') soundFX.playChaos();
@@ -252,29 +281,125 @@ net.on('event', (evt) => {
         durationMs: 5600,
       });
       break;
+    case 'perk_used':
+      soundFX.playPerk();
+      if (typeof evt.target?.tileId === 'number') {
+        boardScene.focusTile(evt.target.tileId);
+      }
+      modals.showToast({
+        category: 'perk',
+        emoji: evt.emoji || '✨',
+        title: `${playerName(evt.playerId)}: ${evt.title || 'Avantaj Kartı'}`,
+        description: typeof evt.target?.tileId === 'number'
+          ? `Hedef: ${tileName(evt.target.tileId)}`
+          : (evt.target?.playerId ? `Hedef: ${playerName(evt.target.playerId)}` : 'Avantaj kartı aktif edildi!'),
+        durationMs: 3600,
+      });
+      break;
     case 'building_changed':
-      if (evt.action === 'demolish') soundFX.playDemolish();
-      else soundFX.playBuild();
+      if (typeof evt.tileId === 'number') boardScene.focusTile(evt.tileId);
+      if (evt.action === 'demolish') {
+        soundFX.playDemolish();
+        modals.showToast({
+          category: 'penalty',
+          emoji: '💥',
+          title: `${tileName(evt.tileId)} binası yıkıldı!`,
+          description: `${playerName(evt.playerId)} 1 bina seviyesi kaybetti.`,
+          durationMs: 3800,
+        });
+      } else if (evt.action === 'sell') {
+        soundFX.playCash();
+        modals.showToast({
+          category: 'info',
+          emoji: '🔨',
+          title: `${playerName(evt.playerId)} bina sattı`,
+          description: `${tileName(evt.tileId)} (Yeni seviye: ${evt.level})`,
+          durationMs: 3200,
+        });
+      } else {
+        soundFX.playBuild();
+        modals.showToast({
+          category: 'money',
+          emoji: '🏗️',
+          title: `${playerName(evt.playerId)} inşaat yaptı!`,
+          description: `${tileName(evt.tileId)} → Lv.${evt.level} ${evt.buildingName || ''}`,
+          durationMs: 3600,
+        });
+      }
       break;
     case 'teleport':
+      if (typeof evt.toTile === 'number') boardScene.focusTile(evt.toTile);
       if (evt.vfx === 'ufo') soundFX.playUfo();
       else soundFX.playPerk();
+      modals.showToast({
+        category: 'info',
+        emoji: evt.vfx === 'ufo' ? '🛸' : (evt.vfx === 'jail' ? '🔒' : '🌀'),
+        title: `${playerName(evt.playerId)} → ${tileName(evt.toTile)}`,
+        description: evt.reason || 'Işınlandı!',
+        durationMs: 3400,
+      });
       break;
+    case 'rent_paid': {
+      soundFX.playCash();
+      if (typeof evt.tileId === 'number') boardScene.focusTile(evt.tileId);
+      const notes = [];
+      if (evt.shieldUsed) notes.push('🕶️ %50 kalkan');
+      if (evt.wiretapPlayerId) notes.push(`⚡ ${playerName(evt.wiretapPlayerId)} %30 çaldı!`);
+      modals.showToast({
+        category: 'money',
+        emoji: '💸',
+        title: `${playerName(evt.fromPlayerId)} → ${playerName(evt.toPlayerId)}: ${evt.amount} ${sym}`,
+        description: `${tileName(evt.tileId)} kirası${notes.length ? ' · ' + notes.join(', ') : ''}`,
+        durationMs: 3800,
+      });
+      break;
+    }
     case 'money_transfer':
       soundFX.playCash();
       break;
     case 'property_bought':
       soundFX.playBuy();
+      if (typeof evt.tileId === 'number') boardScene.focusTile(evt.tileId);
+      modals.showToast({
+        category: 'money',
+        emoji: evt.viaAuction ? '🔨' : '🏠',
+        title: `${playerName(evt.playerId)} mülk satın aldı!`,
+        description: `${evt.tileName || tileName(evt.tileId)} — ${evt.price} ${sym}${evt.viaAuction ? ' (Açık Artırma)' : ''}`,
+        durationMs: 4000,
+      });
       break;
+    case 'trade_proposed':
+      if (evt.trade) {
+        modals.showToast({
+          category: 'info',
+          emoji: '🤝',
+          title: 'Yeni Takas Teklifi!',
+          description: `${playerName(evt.trade.fromPlayerId)} → ${playerName(evt.trade.toPlayerId)}`,
+          durationMs: 3200,
+        });
+      }
+      break;
+    case 'trade_resolved':
+      modals.showToast({
+        category: evt.accepted ? 'money' : 'info',
+        emoji: evt.accepted ? '🤝' : '❌',
+        title: evt.accepted ? 'Takas Gerçekleşti!' : 'Takas Reddedildi',
+        description: `${playerName(evt.fromPlayerId)} ↔ ${playerName(evt.toPlayerId)}`,
+        durationMs: 3400,
+      });
+      break;
+    case 'auction_ended':
     case 'auction_won':
       soundFX.playWin();
-      modals.showToast({
-        category: 'info',
-        emoji: '🔨',
-        title: 'Açık Artırma Tamamlandı!',
-        description: evt.description || '',
-        durationMs: 3800,
-      });
+      if (!evt.winnerId) {
+        modals.showToast({
+          category: 'info',
+          emoji: '🔨',
+          title: 'Açık Artırma İptal',
+          description: `${tileName(evt.tileId)} için kimse teklif vermedi.`,
+          durationMs: 3200,
+        });
+      }
       break;
     case 'game_over':
       soundFX.playWin();
