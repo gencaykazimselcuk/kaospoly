@@ -1114,7 +1114,6 @@ export class BoardScene {
       group.add(ownerStrip);
 
       const ownerFrame = createFrame('#ffffff', 0.92);
-      ownerFrame.position.y = TILE_HEIGHT + 0.015;
       ownerFrame.visible = false;
       group.add(ownerFrame);
 
@@ -1293,7 +1292,7 @@ export class BoardScene {
         rec.ownerStripMat.color.set(col);
         rec.ownerStripMat.emissive.set(col);
         rec.ownerFrame.visible = true;
-        rec.ownerFrame.material.color.set(col);
+        if (rec.ownerFrame.userData?.mat) rec.ownerFrame.userData.mat.color.set(col);
         rec.ownerWash.visible = true;
         rec.ownerWashMat.color.set(col);
       } else {

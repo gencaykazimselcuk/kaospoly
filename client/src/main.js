@@ -237,7 +237,11 @@ const modals = new Modals(modalRoot, toastRoot, {
 net.on('state', (state) => {
   const prevPhase = currentState?.phase;
   currentState = state;
-  boardScene.syncState(state);
+  try {
+    boardScene.syncState(state);
+  } catch (err) {
+    console.error('[BoardScene syncState error]', err);
+  }
 
   if (state.phase === PHASES.LOBBY) {
     hud.render(state, net.playerId);

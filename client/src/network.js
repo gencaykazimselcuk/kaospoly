@@ -56,7 +56,13 @@ export class NetworkClient {
     });
 
     this.socket.on(EVENTS.ERROR, (err) => {
-      this._emit('error', typeof err === 'string' ? err : err?.message || 'Bir hata oluştu');
+      // Only surface server-pushed errors if not already handled by an ack callback
+      if (this._suppressNextSocketError) {
+        this._suppressNextSocketError = false;
+        return;
+      }
+      const msg = typeof err === 'string' ? err : (err?.error || err?.message || 'Bir hata oluştu');
+      this._emit('error', msg);
     });
   }
 
@@ -87,6 +93,8 @@ export class NetworkClient {
           return;
         }
         if (res.ok === false || res.error) {
+          this._suppressNextSocketError = true;
+          setTimeout(() => { this._suppressNextSocketError = false; }, 100);
           const msg = res.error || 'İşlem başarısız';
           this._emit('error', msg);
           reject(new Error(msg));

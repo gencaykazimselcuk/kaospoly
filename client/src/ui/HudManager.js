@@ -1,4 +1,3 @@
-import { EMOTES } from '../../../shared/boardConfig.js';
 import { PERK_BY_ID } from '../../../shared/cards.js';
 import { PHASES } from '../../../shared/protocol.js';
 
@@ -129,18 +128,11 @@ export class HudManager {
     `).join('');
 
     const chatHtml = (state.chatLog || []).slice(-30).map((msg) => `
-      <div class="chat-msg ${msg.isEmote ? 'is-emote' : ''}">
+      <div class="chat-msg">
         <strong style="color:${esc(msg.color || '#f8fafc')};">${esc(msg.playerName)}:</strong>
-        ${msg.isEmote ? `<span>${esc(msg.emoji)} ${esc(msg.text)}</span>` : esc(msg.text)}
+        ${esc(msg.text)}
       </div>
-    `).join('') || `<div style="font-size:0.75rem;color:var(--text-muted);text-align:center;padding:12px 4px;">Henüz mesaj yok. Aşağıdan emote at veya sohbet et!</div>`;
-
-    const emoteButtonsHtml = EMOTES.map((em) => `
-      <button type="button" class="emote-btn" data-emote-id="${esc(em.id)}" title="${esc(em.text)}">
-        <span class="em-ic">${esc(em.emoji)}</span>
-        <span>${esc(em.text.split(' ')[0])}</span>
-      </button>
-    `).join('');
+    `).join('') || `<div style="font-size:0.75rem;color:var(--text-muted);text-align:center;padding:12px 4px;">Henüz mesaj yok.</div>`;
 
     // Perk cards in my hand
     const perksHtml = (me && !me.bankrupt && me.perks?.length)
@@ -224,12 +216,11 @@ export class HudManager {
 
         <div class="chat-panel glass">
           <div class="log-header">
-            <span>💬 Sohbet & Emote <span style="color:var(--accent-gold);margin-left:4px;" title="5 dakikada en fazla 20 emote">(${me?.emotesLeft ?? 20}/20)</span></span>
+            <span>💬 Sohbet</span>
             <button id="hud-toggle-chat" class="btn btn-sm" style="padding:2px 7px;">${this.chatCollapsed ? 'Aç' : 'Gizle'}</button>
           </div>
           ${this.chatCollapsed ? '' : `
             <div id="hud-chat-list" class="chat-list">${chatHtml}</div>
-            <div class="emote-bar">${emoteButtonsHtml}</div>
             <form id="hud-chat-form" class="chat-form">
               <input id="hud-chat-input" type="text" maxlength="120" placeholder="Sohbete yaz..." value="${esc(draftChat)}" autocomplete="off" />
               <button type="submit" class="btn btn-sm btn-primary">➤</button>
@@ -313,12 +304,6 @@ export class HudManager {
     this.rootEl.querySelectorAll('.perk-chip:not(:disabled)').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.cb.onClickPerk(Number(btn.dataset.perkIdx), btn.dataset.perkId);
-      });
-    });
-
-    this.rootEl.querySelectorAll('.emote-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.cb.onSendEmote(btn.dataset.emoteId);
       });
     });
 
