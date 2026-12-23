@@ -1,3 +1,4 @@
+import { EMOTES } from '../../../shared/boardConfig.js';
 import { PERK_BY_ID } from '../../../shared/cards.js';
 import { PHASES } from '../../../shared/protocol.js';
 
@@ -15,13 +16,47 @@ export class HudManager {
     this.cb = callbacks;
     this.muted = false;
     this.logCollapsed = false;
+    this.chatCollapsed = false;
+    this.lastState = null;
+    this._timerHandle = null;
+  }
+
+  _startTimerLoop() {
+    if (this._timerHandle) return;
+    this._timerHandle = setInterval(() => this._updateTimerDom(), 120);
+  }
+
+  _updateTimerDom() {
+    const st = this.lastState;
+    if (!st || st.phase === PHASES.LOBBY || st.phase === PHASES.GAME_OVER) return;
+    const badge = this.rootEl.querySelector('#hud-turn-timer');
+    const fill = this.rootEl.querySelector('#hud-turn-fill');
+    if (!badge || !fill || !st.turnExpiresAt) return;
+
+    const total = st.turnDurationMs || 25000;
+    const remMs = Math.max(0, st.turnExpiresAt - Date.now());
+    const remSec = Math.ceil(remMs / 1000);
+    const pct = Math.max(0, Math.min(100, (remMs / total) * 100));
+
+    badge.textContent = `⏱️ ${remSec}s`;
+    fill.style.width = `${pct}%`;
+    const urgent = remSec <= 7;
+    badge.classList.toggle('urgent', urgent);
+    fill.classList.toggle('urgent', urgent);
   }
 
   render(state, myId) {
+    this.lastState = state;
     if (!state || state.phase === PHASES.LOBBY) {
       this.rootEl.innerHTML = '';
       return;
     }
+    this._startTimerLoop();
+
+    // Preserve chat input draft & focus if user is currently typing
+    const prevInput = this.rootEl.querySelector('#hud-chat-input');
+    const draftChat = prevInput ? prevInput.value : '';
+    const hadChatFocus = prevInput && document.activeElement === prevInput;
 
     const cur = state.players[state.currentPlayerIndex];
     const me = state.players.find((p) => p.id === myId);
@@ -33,14 +68,14 @@ export class HudManager {
 
     const activeChaosHtml = (state.activeChaos || []).map((c) => `
       <span class="pill glass chaos-banner-pill" title="${esc(c.name)}">
-        ${esc(c.emoji || '⚡')} ${esc(c.name)} (${c.turnsLeft} tur)
+        ${esc(c.emoji || '⚡')} ${esc(c.name)} (${c.turnsLeft}t)
       </span>
     `).join('');
 
     const tcActive = Boolean(state.taxCollector && (state.taxCollector.active ?? true));
     const tcPos = state.taxCollector?.tileId ?? state.taxCollector?.position;
     const taxmanHtml = tcActive
-      ? `<span class="pill glass chaos-banner-pill">🕵️ Maliyeci Kare #${tcPos} (${state.taxCollector.turnsLeft}t)</span>`
+      ? `<span class="pill glass chaos-banner-pill">🕵️ Maliyeci #${tcPos} (${state.taxCollector.turnsLeft}t)</span>`
       : '';
 
     const rosterHtml = state.players.map((p, idx) => {
@@ -48,7 +83,6 @@ export class HudManager {
       const isActive = idx === state.currentPlayerIndex && state.phase !== PHASES.GAME_OVER;
       const tags = [];
       tags.push(`<span class="mini-tag">🏠 ${ownedCount}</span>`);
-      if (p.perks?.length) tags.push(`<span class="mini-tag buff">✨ ${p.perks.length} Kart</span>`);
       if (p.jailTurns > 0) tags.push(`<span class="mini-tag warn">🔒 Karantina (${p.jailTurns})</span>`);
       if (p.debuffs?.crabWalkTurns > 0) tags.push(`<span class="mini-tag warn">🦀 Ters (${p.debuffs.crabWalkTurns})</span>`);
       if (p.debuffs?.heavyWeightTurns > 0) tags.push(`<span class="mini-tag warn">🏋️ Ağır (${p.debuffs.heavyWeightTurns})</span>`);
@@ -60,6 +94,14 @@ export class HudManager {
       if (p.bankrupt) tags.push(`<span class="mini-tag warn">💀 İFLAS</span>`);
       if (!p.connected && !p.isBot) tags.push(`<span class="mini-tag warn">⚡ Kopuk</span>`);
 
+      // Show ACTUAL perk cards of every player (including enemies!) so everyone can plan around them!
+      const enemyPerksHtml = (p.perks || []).map((entry) => {
+        const pid = typeof entry === 'string' ? entry : entry?.id;
+        const card = PERK_BY_ID[pid] || entry;
+        if (!card) return '';
+        return `<span class="mini-tag buff" title="${esc(card.name)}: ${esc(card.shortDesc || '')}">${esc(card.emoji || '✨')} ${esc(card.name)}</span>`;
+      }).join('');
+
       return `
         <div class="player-card glass ${isActive ? 'active-turn' : ''} ${p.bankrupt ? 'is-bankrupt' : ''}" data-player-pos="${p.position}">
           <div class="player-card-head">
@@ -69,7 +111,7 @@ export class HudManager {
             </div>
             <span class="player-cash ${p.money < 0 ? 'negative' : ''}">${p.money} ${esc(sym)}</span>
           </div>
-          <div class="player-meta">${tags.join('')}</div>
+          <div class="player-meta">${tags.join('')}${enemyPerksHtml}</div>
         </div>
       `;
     }).join('');
@@ -78,6 +120,20 @@ export class HudManager {
       <div class="log-item kind-${esc(entry.kind || 'info')}">
         ${entry.emoji ? `<span>${esc(entry.emoji)}</span> ` : ''}${esc(entry.text)}
       </div>
+    `).join('');
+
+    const chatHtml = (state.chatLog || []).slice(-30).map((msg) => `
+      <div class="chat-msg ${msg.isEmote ? 'is-emote' : ''}">
+        <strong style="color:${esc(msg.color || '#f8fafc')};">${esc(msg.playerName)}:</strong>
+        ${msg.isEmote ? `<span>${esc(msg.emoji)} ${esc(msg.text)}</span>` : esc(msg.text)}
+      </div>
+    `).join('') || `<div style="font-size:0.75rem;color:var(--text-muted);text-align:center;padding:12px 4px;">Henüz mesaj yok. Aşağıdan emote at veya sohbet et!</div>`;
+
+    const emoteButtonsHtml = EMOTES.map((em) => `
+      <button type="button" class="emote-btn" data-emote-id="${esc(em.id)}" title="${esc(em.text)}">
+        <span class="em-ic">${esc(em.emoji)}</span>
+        <span>${esc(em.text.split(' ')[0])}</span>
+      </button>
     `).join('');
 
     // Perk cards in my hand
@@ -103,7 +159,6 @@ export class HudManager {
         </div>`
       : '';
 
-    // Action dock buttons
     const canRoll = isMyTurn && (state.phase === PHASES.WAITING_ROLL || (state.phase === PHASES.TURN_ACTIONS && state.canRollAgain));
     const canPayBail = isMyTurn && state.phase === PHASES.WAITING_ROLL && me?.jailTurns > 0 && me.money >= state.boardConfig.jailBail;
     const canEndTurn = isMyTurn && state.phase === PHASES.TURN_ACTIONS && !state.canRollAgain && me.money >= 0;
@@ -113,6 +168,8 @@ export class HudManager {
     const lastDiceHtml = state.lastDice
       ? `<span class="dice-badge" title="Son Zar">🎲 ${state.lastDice.d1} + ${state.lastDice.d2}${state.lastDice.direction === -1 ? ' 🦀' : ''}</span>`
       : '';
+
+    const remSecInit = state.turnExpiresAt ? Math.max(0, Math.ceil((state.turnExpiresAt - Date.now()) / 1000)) : 25;
 
     this.rootEl.innerHTML = `
       <div class="top-bar">
@@ -128,10 +185,12 @@ export class HudManager {
 
         <div class="top-bar-group">
           ${cur ? `
-            <span class="pill glass turn-pill">
+            <span class="pill glass turn-pill ${isMyTurn ? 'is-mine' : ''}">
               <span class="turn-dot" style="background:${esc(cur.color)};color:${esc(cur.color)};"></span>
-              <span>Sıra: <strong>${esc(cur.name)}</strong></span>
+              <span>${isMyTurn ? '🎯 <strong>SENİN SIRAN!</strong>' : `Sıra: <strong>${esc(cur.name)}</strong>`}</span>
               <span style="color:var(--text-muted);font-size:0.78rem;">· Tur ${state.roundNumber}</span>
+              ${!cur.isBot ? `<span id="hud-turn-timer" class="turn-timer-badge">⏱️ ${remSecInit}s</span>` : ''}
+              <span class="turn-timer-track"><span id="hud-turn-fill" class="turn-timer-fill"></span></span>
             </span>
           ` : ''}
           ${activeChaosHtml}
@@ -139,7 +198,7 @@ export class HudManager {
         </div>
 
         <div class="top-bar-group">
-          <button id="hud-btn-cam" class="btn btn-icon glass" title="Kamerayı Sıfırla">🎥</button>
+          <button id="hud-btn-cam" class="btn btn-icon glass" title="Kamerayı Sıfırla (R)">🎥</button>
           <button id="hud-btn-mute" class="btn btn-icon glass" title="Ses Aç/Kapat">${this.muted ? '🔇' : '🔊'}</button>
           <button id="hud-btn-help" class="btn btn-icon glass" title="Kurallar & Kartlar">❓</button>
         </div>
@@ -147,18 +206,29 @@ export class HudManager {
 
       <div class="roster-panel">${rosterHtml}</div>
 
-      <div class="log-panel glass">
-        <div class="log-header">
-          <span>📜 Canlı Olaylar & Sohbet</span>
-          <button id="hud-toggle-log" class="btn btn-sm" style="padding:2px 7px;">${this.logCollapsed ? 'Aç' : 'Gizle'}</button>
+      <div class="right-panels">
+        <div class="log-panel glass">
+          <div class="log-header">
+            <span>📜 Canlı Olaylar</span>
+            <button id="hud-toggle-log" class="btn btn-sm" style="padding:2px 7px;">${this.logCollapsed ? 'Aç' : 'Gizle'}</button>
+          </div>
+          ${this.logCollapsed ? '' : `<div id="hud-log-list" class="log-list">${logHtml}</div>`}
         </div>
-        ${this.logCollapsed ? '' : `
-          <div id="hud-log-list" class="log-list">${logHtml}</div>
-          <form id="hud-chat-form" class="chat-form">
-            <input id="hud-chat-input" type="text" maxlength="120" placeholder="Mesaj yaz..." autocomplete="off" />
-            <button type="submit" class="btn btn-sm btn-primary">➤</button>
-          </form>
-        `}
+
+        <div class="chat-panel glass">
+          <div class="log-header">
+            <span>💬 Sohbet & Emote</span>
+            <button id="hud-toggle-chat" class="btn btn-sm" style="padding:2px 7px;">${this.chatCollapsed ? 'Aç' : 'Gizle'}</button>
+          </div>
+          ${this.chatCollapsed ? '' : `
+            <div id="hud-chat-list" class="chat-list">${chatHtml}</div>
+            <div class="emote-bar">${emoteButtonsHtml}</div>
+            <form id="hud-chat-form" class="chat-form">
+              <input id="hud-chat-input" type="text" maxlength="120" placeholder="Sohbete yaz..." value="${esc(draftChat)}" autocomplete="off" />
+              <button type="submit" class="btn btn-sm btn-primary">➤</button>
+            </form>
+          `}
+        </div>
       </div>
 
       <div class="bottom-dock-wrap">
@@ -167,8 +237,8 @@ export class HudManager {
           ${lastDiceHtml}
           ${canRoll ? `<button id="act-roll" class="btn btn-primary btn-lg">🎲 ${state.canRollAgain ? 'ÇİFT! Tekrar Zar At' : 'ZAR AT'}</button>` : ''}
           ${canPayBail ? `<button id="act-bail" class="btn btn-cyan">🔓 Kefaret Öde (${state.boardConfig.jailBail} ${esc(sym)})</button>` : ''}
-          ${canEndTurn ? `<button id="act-end-turn" class="btn btn-emerald btn-lg">✅ Turu Bitir</button>` : ''}
-          ${inDebt ? `<span class="mini-tag warn" style="font-size:0.84rem;padding:6px 10px;">⚠️ Borçtasın! Mülküne tıklayıp ipotek et veya iflas et.</span>` : ''}
+          ${canEndTurn ? `<button id="act-end-turn" class="btn btn-emerald btn-lg">✅ ${state.autoEndAt ? 'Hemen Geç (Oto...)' : 'Turu Bitir'}</button>` : ''}
+          ${inDebt ? `<span class="mini-tag warn" style="font-size:0.84rem;padding:6px 10px;">⚠️ Borçtasın! Mülkünü ipotek et veya iflas et.</span>` : ''}
           ${inDebt ? `<button id="act-bankrupt" class="btn btn-danger">💀 İflas İlan Et</button>` : ''}
           ${canTrade ? `<button id="act-trade" class="btn">🤝 Takas</button>` : ''}
           ${myOwnedProps.length > 0 ? `<button id="act-my-props" class="btn">🏙️ Mülklerim (${myOwnedProps.length})</button>` : ''}
@@ -180,9 +250,20 @@ export class HudManager {
       </div>
     `;
 
-    // Scroll log to bottom
     const logList = this.rootEl.querySelector('#hud-log-list');
     if (logList) logList.scrollTop = logList.scrollHeight;
+    const chatList = this.rootEl.querySelector('#hud-chat-list');
+    if (chatList) chatList.scrollTop = chatList.scrollHeight;
+
+    if (hadChatFocus) {
+      const nextInput = this.rootEl.querySelector('#hud-chat-input');
+      if (nextInput) {
+        nextInput.focus();
+        nextInput.setSelectionRange(draftChat.length, draftChat.length);
+      }
+    }
+
+    this._updateTimerDom();
 
     // Bind events
     this.rootEl.querySelector('#hud-room-code')?.addEventListener('click', () => this.cb.onCopyInvite(state.roomCode));
@@ -195,6 +276,10 @@ export class HudManager {
     this.rootEl.querySelector('#hud-btn-help')?.addEventListener('click', () => this.cb.onOpenHelp());
     this.rootEl.querySelector('#hud-toggle-log')?.addEventListener('click', () => {
       this.logCollapsed = !this.logCollapsed;
+      this.render(state, myId);
+    });
+    this.rootEl.querySelector('#hud-toggle-chat')?.addEventListener('click', () => {
+      this.chatCollapsed = !this.chatCollapsed;
       this.render(state, myId);
     });
 
@@ -216,6 +301,12 @@ export class HudManager {
     this.rootEl.querySelectorAll('.perk-chip:not(:disabled)').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.cb.onClickPerk(Number(btn.dataset.perkIdx), btn.dataset.perkId);
+      });
+    });
+
+    this.rootEl.querySelectorAll('.emote-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.cb.onSendEmote(btn.dataset.emoteId);
       });
     });
 

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import {
   COLOR_GROUPS,
+  EMOTES,
   MAX_PLAYERS,
   MIN_PLAYERS,
   PAWN_STYLES,
@@ -43,6 +44,9 @@ function makeId(prefix) {
   return `${prefix}_${crypto.randomBytes(5).toString('hex')}`;
 }
 
+export const TURN_DURATION_MS = 25_000;
+export const AUTO_END_DELAY_MS = 3_500;
+
 export class GameRoom {
   constructor(options = {}) {
     this.roomCode = (options.roomCode || createRoomCode()).toUpperCase();
@@ -55,6 +59,10 @@ export class GameRoom {
     this.roundNumber = 0;
     this.currentPlayerIndex = 0;
     this.canRollAgain = false;
+    this.builtThisTurn = false;
+    this.pendingBuild = null;
+    this.turnExpiresAt = null;
+    this.autoEndAt = null;
 
     this.boardConfig = createDefaultBoardConfig();
     this.pot = 50;
@@ -67,11 +75,17 @@ export class GameRoom {
     this.auction = null;
     this.pendingTrades = [];
     this.log = [];
+    this.chatLog = [];
     this.winnerId = null;
 
     this.recentEvents = [];
     this.lastHumanActivityAt = Date.now();
     this._botPerksUsedThisTurn = false;
+  }
+
+  _resetTurnTimer(ms = TURN_DURATION_MS) {
+    this.turnExpiresAt = Date.now() + ms;
+    this.autoEndAt = null;
   }
 
   // ---------- Utilities ----------
@@ -201,6 +215,11 @@ export class GameRoom {
       roundNumber: this.roundNumber,
       currentPlayerIndex: this.currentPlayerIndex,
       canRollAgain: this.canRollAgain,
+      builtThisTurn: this.builtThisTurn,
+      pendingBuild: this.pendingBuild ? { ...this.pendingBuild } : null,
+      turnExpiresAt: this.turnExpiresAt,
+      turnDurationMs: TURN_DURATION_MS,
+      autoEndAt: this.autoEndAt,
       boardConfig: this.boardConfig,
       pot: this.pot,
       players: this.players.map((p) => this._publicPlayer(p)),
@@ -234,6 +253,7 @@ export class GameRoom {
         requestPerkIndices: [...t.requestPerkIndices],
       })),
       log: this.log.slice(-40),
+      chatLog: this.chatLog.slice(-40),
       winnerId: this.winnerId,
     };
   }
@@ -476,7 +496,10 @@ export class GameRoom {
     this.pendingTrades = [];
     this.winnerId = null;
     this._botPerksUsedThisTurn = false;
+    this.builtThisTurn = false;
+    this.pendingBuild = null;
     this.phase = PHASES.WAITING_ROLL;
+    this._resetTurnTimer();
     this._touchHumanActivity();
 
     this._log(
@@ -783,13 +806,20 @@ export class GameRoom {
     }
     if (cur.money < 0) {
       this.canRollAgain = false;
+      this.pendingBuild = null;
       this.phase = PHASES.TURN_ACTIONS;
+      this._resetTurnTimer();
       return;
     }
     if (this.canRollAgain && cur.jailTurns === 0) {
       this.phase = PHASES.WAITING_ROLL;
+      this._resetTurnTimer();
     } else {
       this.phase = PHASES.TURN_ACTIONS;
+      this._resetTurnTimer();
+      if (!this.pendingBuild && !cur.isBot) {
+        this.autoEndAt = Date.now() + AUTO_END_DELAY_MS;
+      }
     }
   }
 
@@ -1002,9 +1032,22 @@ export class GameRoom {
       return;
     }
 
-    // Own property
+    // Own property (Business Tour build rule: landing on own tile lets you build +1 level once per turn!)
     if (prop.ownerId === player.id) {
-      this._log(`${player.name} kendi mülküne (${tile.name}) uğradı.`, '🏠');
+      if (tile.group !== 'transit' && !prop.mortgaged && prop.level < 4 && !this.builtThisTurn) {
+        const nextBuildingName = this.boardConfig.buildingNames[prop.level] || `Seviye ${prop.level + 1}`;
+        this.pendingBuild = {
+          tileId: tile.id,
+          playerId: player.id,
+          cost: tile.buildCost,
+          currentLevel: prop.level,
+          nextLevel: prop.level + 1,
+          nextBuildingName,
+        };
+        this._log(`${player.name} kendi mülküne (${tile.name}) indi — ${nextBuildingName} inşa edebilir!`, '🏗️');
+      } else {
+        this._log(`${player.name} kendi mülküne (${tile.name}) uğradı.`, '🏠');
+      }
       this._finishSubPhase();
       return;
     }
@@ -1755,6 +1798,9 @@ export class GameRoom {
     if (this.currentPlayer?.id !== playerId) {
       return { ok: false, error: 'Sadece kendi turunda bina dikebilirsin.' };
     }
+    if (this.builtThisTurn) {
+      return { ok: false, error: 'Bir turda en fazla 1 kez bina dikebilirsin!' };
+    }
     const player = this._getPlayer(playerId);
     const tile = this.boardConfig.tiles[tileId];
     const prop = this.properties[tileId];
@@ -1762,24 +1808,26 @@ export class GameRoom {
     if (!tile || !prop || prop.ownerId !== playerId) {
       return { ok: false, error: 'Bu mülk sana ait değil.' };
     }
+    if (player.position !== tileId) {
+      return { ok: false, error: 'Sadece şu an üzerinde durduğun kendi mülküne bina dikebilirsin!' };
+    }
     if (tile.group === 'transit') {
       return { ok: false, error: 'Ulaşım duraklarına bina dikilemez.' };
     }
-    if (!this.ownsFullGroup(playerId, tile.group)) {
-      return { ok: false, error: 'Bina dikmek için bu renk grubunun tamamına sahip olmalısın.' };
-    }
-    if (prop.mortgaged || this._groupHasMortgage(tile.group)) {
-      return { ok: false, error: 'Grupta ipotekli mülk varken bina dikilemez.' };
+    if (prop.mortgaged) {
+      return { ok: false, error: 'İpotekli mülke bina dikilemez.' };
     }
     if (prop.level >= 4) {
       return { ok: false, error: 'Bu mülk zaten maksimum seviyede (Gökdelen)!' };
     }
     if (player.money < tile.buildCost) {
-      return { ok: false, error: `Bina için ${tile.buildCost} gerekli.` };
+      return { ok: false, error: `Bina için ${tile.buildCost} ${this.boardConfig.currencySymbol} gerekli.` };
     }
 
     player.money -= tile.buildCost;
     prop.level += 1;
+    this.builtThisTurn = true;
+    this.pendingBuild = null;
     const buildingName = this.boardConfig.buildingNames[prop.level - 1];
     if (!player.isBot) this._touchHumanActivity();
 
@@ -1792,6 +1840,10 @@ export class GameRoom {
       action: 'build',
       vfx: 'build_pop',
     });
+
+    if (this.phase === PHASES.TURN_ACTIONS && !this.canRollAgain && player.money >= 0 && !player.isBot) {
+      this.autoEndAt = Date.now() + 2500;
+    }
     return { ok: true, level: prop.level, buildingName };
   }
 
@@ -2512,10 +2564,19 @@ export class GameRoom {
     const nextPlayer = this.currentPlayer;
     nextPlayer.consecutiveDoubles = 0;
     this.canRollAgain = false;
+    this.builtThisTurn = false;
+    this.pendingBuild = null;
     this.pendingBuy = null;
     this._botPerksUsedThisTurn = false;
     this.phase = PHASES.WAITING_ROLL;
+    this._resetTurnTimer();
     this._log(`Sıra ${nextPlayer.name} oyuncusunda.`, '👉');
+    this._emit('turn_changed', {
+      playerId: nextPlayer.id,
+      playerName: nextPlayer.name,
+      color: nextPlayer.color,
+      roundNumber: this.roundNumber,
+    });
   }
 
   _checkVictory() {
@@ -2548,7 +2609,7 @@ export class GameRoom {
     return false;
   }
 
-  // ---------- Chat ----------
+  // ---------- Chat & Emotes ----------
 
   sendChat(playerId, rawText) {
     const player = this._getPlayer(playerId);
@@ -2558,14 +2619,98 @@ export class GameRoom {
     }
     const text = rawText.trim().slice(0, 180);
     if (!player.isBot) this._touchHumanActivity();
-    this._pushLog(`${player.name}: ${text}`, 'chat', '💬');
-    const msg = this._emit('chat', {
+    const entry = {
+      id: makeId('ch'),
+      ts: Date.now(),
       playerId: player.id,
       playerName: player.name,
       color: player.color,
       text,
-    });
+      isEmote: false,
+    };
+    this.chatLog.push(entry);
+    if (this.chatLog.length > 40) this.chatLog.shift();
+    const msg = this._emit('chat', entry);
     return { ok: true, message: msg };
+  }
+
+  sendEmote(playerId, emoteId) {
+    const player = this._getPlayer(playerId);
+    if (!player) return { ok: false, error: 'Oyuncu bulunamadı.' };
+    const emote = EMOTES.find((e) => e.id === emoteId);
+    if (!emote) return { ok: false, error: 'Geçersiz emote.' };
+    if (!player.isBot) this._touchHumanActivity();
+    const entry = {
+      id: makeId('em'),
+      ts: Date.now(),
+      playerId: player.id,
+      playerName: player.name,
+      color: player.color,
+      emoteId: emote.id,
+      emoji: emote.emoji,
+      text: emote.text,
+      isEmote: true,
+    };
+    this.chatLog.push(entry);
+    if (this.chatLog.length > 40) this.chatLog.shift();
+    const msg = this._emit('emote', entry);
+    return { ok: true, emote: msg };
+  }
+
+  tickTimers(now = Date.now()) {
+    if (this.phase === PHASES.LOBBY || this.phase === PHASES.GAME_OVER) {
+      return { acted: false };
+    }
+    const cur = this.currentPlayer;
+    if (!cur || cur.isBot) return { acted: false };
+
+    if (
+      this.autoEndAt &&
+      now >= this.autoEndAt &&
+      this.phase === PHASES.TURN_ACTIONS &&
+      !this.canRollAgain &&
+      !this.pendingBuild &&
+      cur.money >= 0
+    ) {
+      this.autoEndAt = null;
+      this.endTurn(cur.id);
+      return { acted: true, reason: 'auto_end' };
+    }
+
+    if (this.turnExpiresAt && now >= this.turnExpiresAt) {
+      if (this.phase === PHASES.WAITING_ROLL) {
+        this._log(`⏱️ ${cur.name} süresi doldu — otomatik zar atılıyor!`, '⏱️');
+        this.rollDice(cur.id);
+        return { acted: true, reason: 'timeout_roll' };
+      }
+      if (this.phase === PHASES.BUY_DECISION && this.pendingBuy) {
+        this._log(`⏱️ ${cur.name} süresi doldu — açık artırmaya geçiliyor!`, '⏱️');
+        this.declineBuy(cur.id);
+        return { acted: true, reason: 'timeout_decline' };
+      }
+      if (this.phase === PHASES.AUCTION && this.auction) {
+        const toPass = this.auction.activeIds.filter((id) => id !== this.auction.highestBidderId);
+        if (toPass.length > 0) {
+          this.auctionPass(toPass[0]);
+          return { acted: true, reason: 'timeout_auction_pass' };
+        }
+      }
+      if (this.phase === PHASES.TURN_ACTIONS) {
+        if (this.canRollAgain) {
+          this.rollDice(cur.id);
+          return { acted: true, reason: 'timeout_reroll' };
+        }
+        if (cur.money < 0) {
+          this.declareBankruptcy(cur.id);
+          return { acted: true, reason: 'timeout_bankrupt' };
+        }
+        this.pendingBuild = null;
+        this.endTurn(cur.id);
+        return { acted: true, reason: 'timeout_end_turn' };
+      }
+    }
+
+    return { acted: false };
   }
 
   // ---------- Smart Bot AI ----------
@@ -2776,21 +2921,15 @@ export class GameRoom {
         }
       }
 
-      // Build on completed sets if rich enough
-      for (const prop of Object.values(this.properties)) {
-        const tile = this.boardConfig.tiles[prop.tileId];
-        if (
-          prop.ownerId === bot.id &&
-          tile.group !== 'transit' &&
-          !prop.mortgaged &&
-          prop.level < 4 &&
-          this.ownsFullGroup(bot.id, tile.group) &&
-          !this._groupHasMortgage(tile.group) &&
-          bot.money >= tile.buildCost + 250
-        ) {
-          this.buildHouse(bot.id, prop.tileId);
-          return { acted: true, action: 'build_house', botId: bot.id };
-        }
+      // Business Tour build: if bot landed on its own buildable tile and has enough money
+      if (
+        this.pendingBuild &&
+        this.pendingBuild.playerId === bot.id &&
+        !this.builtThisTurn &&
+        bot.money >= this.pendingBuild.cost + 180
+      ) {
+        this.buildHouse(bot.id, this.pendingBuild.tileId);
+        return { acted: true, action: 'build_house', botId: bot.id };
       }
 
       // Unmortgage if rich enough

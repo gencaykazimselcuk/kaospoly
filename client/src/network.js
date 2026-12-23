@@ -178,4 +178,5 @@ export class NetworkClient {
   proposeTrade(trade) { return this.request(EVENTS.PROPOSE_TRADE, trade); }
   respondTrade(tradeId, accept) { return this.request(EVENTS.RESPOND_TRADE, { tradeId, accept }); }
   sendChat(text) { return this.request(EVENTS.SEND_CHAT, { text }); }
+  sendEmote(emoteId) { return this.request(EVENTS.SEND_EMOTE, { emoteId }); }
 }

@@ -27,6 +27,29 @@ export class Modals {
     this.myId = null;
   }
 
+  showTurnSplash(text = '🎯 SENİN SIRAN!') {
+    const el = document.createElement('div');
+    el.className = 'turn-splash';
+    el.textContent = text;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 2250);
+  }
+
+  showEmoteBurst({ playerName, color, emoji, text }) {
+    const el = document.createElement('div');
+    el.className = 'emote-burst';
+    el.style.borderColor = color || '#f59e0b';
+    el.innerHTML = `
+      <span class="emote-burst-emoji">${esc(emoji)}</span>
+      <div>
+        <div style="font-size:0.75rem;color:${esc(color || '#fde68a')};font-weight:800;">${esc(playerName)}</div>
+        <div style="font-size:1.05rem;font-weight:900;letter-spacing:0.03em;">${esc(text)}</div>
+      </div>
+    `;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 3250);
+  }
+
   showToast({ category = 'info', emoji = '✨', title = '', description = '', durationMs = 5200 }) {
     const el = document.createElement('div');
     el.className = `event-toast cat-${esc(category)}`;
@@ -168,6 +191,14 @@ export class Modals {
         parts.push(this._buildSpectatorBuyHtml(state));
       }
     }
+    // 3b. Business Tour Floating Build Card when landing on own buildable property!
+    else if (state.phase === PHASES.TURN_ACTIONS && state.pendingBuild) {
+      if (state.pendingBuild.playerId === myId) {
+        parts.push(this._buildPendingBuildHtml(state));
+      } else {
+        parts.push(this._buildSpectatorBuildHtml(state));
+      }
+    }
 
     // 4. Incoming Trade Offer Banner (floating bottom-right/center)
     const incomingTrade = (state.pendingTrades || []).find((tr) => (tr.toPlayerId || tr.toId) === myId);
@@ -252,6 +283,64 @@ export class Modals {
             ${hasDiscount ? `<div style="font-size:0.72rem;text-decoration:line-through;color:var(--text-muted);">${pb.price} ${esc(sym)}</div>` : ''}
             <div style="font-size:1.2rem;font-weight:900;color:var(--accent-gold);">${pb.discountedPrice} ${esc(sym)}</div>
           </div>
+        </div>
+      </div>
+    `;
+  }
+
+  _buildPendingBuildHtml(state) {
+    const pb = state.pendingBuild;
+    const tile = state.boardConfig.tiles[pb.tileId];
+    const me = state.players.find((p) => p.id === pb.playerId);
+    const sym = state.boardConfig.currencySymbol;
+    const groupColor = tile.group && COLOR_GROUPS[tile.group] ? COLOR_GROUPS[tile.group].hex : '#64748b';
+    const canAfford = (me?.money || 0) >= pb.cost;
+
+    return `
+      <div class="modal-floating-bottom glass-strong" style="border-color:rgba(16,185,129,0.65);">
+        <div class="prop-color-bar" style="background:${groupColor};"></div>
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+          <div>
+            <div style="font-size:0.78rem;color:#34d399;font-weight:800;">🏗️ KENDİ MÜLKÜNE İNDİN (Business Tour İnşa)</div>
+            <div style="font-size:1.2rem;font-weight:900;margin-top:2px;">${esc(tile.name)}</div>
+            <div style="font-size:0.82rem;color:var(--text-muted);">
+              Seviye ${pb.currentLevel} → <strong>Seviye ${pb.nextLevel} (${esc(pb.nextBuildingName)})</strong> · Turda 1 kez
+            </div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:1.28rem;font-weight:900;color:var(--accent-gold);">${pb.cost} ${esc(sym)}</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:14px;">
+          <button id="btn-quick-build" data-tid="${pb.tileId}" class="btn btn-emerald" style="flex:1;" ${canAfford ? '' : 'disabled'}>
+            🏗️ ${esc(pb.nextBuildingName)} Dik (${pb.cost} ${esc(sym)})
+          </button>
+          <button id="btn-skip-build" class="btn" style="flex:0.7;">
+            ⏭️ Geç
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  _buildSpectatorBuildHtml(state) {
+    const pb = state.pendingBuild;
+    const tile = state.boardConfig.tiles[pb.tileId];
+    const actor = state.players.find((p) => p.id === pb.playerId);
+    const sym = state.boardConfig.currencySymbol;
+    const groupColor = tile.group && COLOR_GROUPS[tile.group] ? COLOR_GROUPS[tile.group].hex : '#64748b';
+
+    return `
+      <div class="modal-floating-bottom glass-strong" style="border-color:${esc(actor?.color || 'rgba(255,255,255,0.2)')};">
+        <div class="prop-color-bar" style="background:${groupColor};"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+          <div>
+            <div style="font-size:0.82rem;color:var(--text-muted);margin-bottom:2px;">
+              🏗️ <strong style="color:${esc(actor?.color || '#fff')};">${esc(actor?.name || 'Oyuncu')}</strong> kendi mülkünde inşaat düşünüyor...
+            </div>
+            <div style="font-size:1.1rem;font-weight:900;">${esc(tile.name)} → ${esc(pb.nextBuildingName)}</div>
+          </div>
+          <div style="font-size:1.15rem;font-weight:900;color:var(--accent-gold);">${pb.cost} ${esc(sym)}</div>
         </div>
       </div>
     `;
@@ -349,13 +438,8 @@ export class Modals {
     const groupColor = tile.group && COLOR_GROUPS[tile.group] ? COLOR_GROUPS[tile.group].hex : '#64748b';
     const bNames = state.boardConfig.buildingNames;
 
-    let ownsFullGroup = false;
-    if (isOwner && tile.group && tile.group !== 'transit') {
-      const groupTiles = state.boardConfig.tiles.filter((t) => t.group === tile.group);
-      ownsFullGroup = groupTiles.every((t) => state.properties?.[t.id]?.ownerId === myId && !state.properties?.[t.id]?.mortgaged);
-    }
-
-    const canBuild = isOwner && isMyTurn && ownsFullGroup && !prop.mortgaged && prop.level < 4 && (cur?.money || 0) >= tile.buildCost;
+    const onThisTile = cur?.position === tileId;
+    const canBuild = isOwner && isMyTurn && onThisTile && !state.builtThisTurn && !prop.mortgaged && prop.level < 4 && (cur?.money || 0) >= tile.buildCost;
     const canSell = isOwner && isMyTurn && prop.level > 0;
     const canMortgage = isOwner && isMyTurn && prop.level === 0;
 
@@ -407,7 +491,7 @@ export class Modals {
             ${isOwner ? `
               <div style="display:flex;flex-wrap:wrap;gap:8px;">
                 ${tile.group !== 'transit' ? `
-                  <button id="btn-prop-build" class="btn btn-emerald" style="flex:1;" ${canBuild ? '' : 'disabled'} title="${ownsFullGroup ? '' : 'İnşaat için aynı renk grubundaki tüm mülklere sahip olmalısın (veya Beleş Müteahhit kartı kullan!)'}">
+                  <button id="btn-prop-build" class="btn btn-emerald" style="flex:1;" ${canBuild ? '' : 'disabled'} title="${onThisTile ? '' : 'Business Tour kuralı: Sadece bu karenin üzerindeyken turda 1 kez inşa edebilirsin!'}">
                     🏗️ İnşa Et (${tile.buildCost} ${esc(sym)})
                   </button>
                   <button id="btn-prop-sell" class="btn btn-sm" ${canSell ? '' : 'disabled'}>
@@ -418,7 +502,7 @@ export class Modals {
                   ${prop.mortgaged ? `🏦 İpoteği Kaldır (-${Math.ceil(tile.price * 0.55)})` : `🏦 İpotek Et (+${Math.floor(tile.price * 0.5)})`}
                 </button>
               </div>
-              ${tile.group !== 'transit' && !ownsFullGroup ? `<div style="font-size:0.75rem;color:var(--text-muted);">İpucu: Normal inşaat için renk setini tamamla veya <strong>🏗️ Beleş Müteahhit</strong> avantaj kartını kullan.</div>` : ''}
+              ${tile.group !== 'transit' && !onThisTile ? `<div style="font-size:0.75rem;color:var(--text-muted);">İpucu: İnşa etmek için kendi mülkünün üzerine gel (turda 1 kez, tek tek) veya <strong>🏗️ Beleş Müteahhit</strong> kartı kullan.</div>` : ''}
             ` : ''}
           ` : `
             <div class="section-box" style="font-size:0.9rem;">
@@ -631,6 +715,13 @@ export class Modals {
     // Buy decision
     this.modalRoot.querySelector('#btn-buy-prop')?.addEventListener('click', () => this.cb.onBuyProperty());
     this.modalRoot.querySelector('#btn-decline-buy')?.addEventListener('click', () => this.cb.onDeclineBuy());
+
+    // Business Tour quick build card
+    this.modalRoot.querySelector('#btn-quick-build')?.addEventListener('click', (e) => {
+      const tid = Number(e.currentTarget.dataset.tid);
+      this.cb.onBuildHouse(tid);
+    });
+    this.modalRoot.querySelector('#btn-skip-build')?.addEventListener('click', () => this.cb.onEndTurn());
 
     // Auction
     this.modalRoot.querySelectorAll('.btn-auc-bid').forEach((btn) => {

@@ -347,6 +347,97 @@ export class SoundFX {
     }
   }
 
+  playCashCount() {
+    const ctx = this._canPlay();
+    if (!ctx) return;
+    // Crisp banknote/coin counting flutter (6 rapid ticks + sparkling chime)
+    for (let i = 0; i < 6; i++) {
+      const t = i * 0.048;
+      this._noise(ctx, { start: t, duration: 0.024, gain: 0.14, filterType: 'bandpass', freq: 2400 + i * 240, q: 3.5 });
+      this._tone(ctx, { type: 'triangle', start: t, freq: 880 + i * 110, duration: 0.045, gain: 0.11, attack: 0.002 });
+    }
+    this._tone(ctx, { type: 'sine', start: 0.30, freq: 1567.98, duration: 0.24, gain: 0.15, attack: 0.003 });
+  }
+
+  playRentPay() {
+    const ctx = this._canPlay();
+    if (!ctx) return;
+    // Heavy register clack + descending cash-out groan
+    this._noise(ctx, { start: 0.0, duration: 0.035, gain: 0.18, filterType: 'bandpass', freq: 1200, q: 2 });
+    this._tone(ctx, { type: 'triangle', start: 0.02, freq: 440, freqEnd: 293.66, duration: 0.16, gain: 0.16 });
+    this._tone(ctx, { type: 'sawtooth', start: 0.16, freq: 293.66, freqEnd: 185, duration: 0.26, gain: 0.12, filterFreq: 800 });
+  }
+
+  playBuildHammer() {
+    const ctx = this._canPlay();
+    if (!ctx) return;
+    // 3 distinct construction hammer strikes + uplifting completion chord
+    [0.0, 0.12, 0.24].forEach((t, i) => {
+      this._noise(ctx, { start: t, duration: 0.032, gain: 0.24, filterType: 'bandpass', freq: 1100 + i * 180, q: 2.2 });
+      this._tone(ctx, { type: 'triangle', start: t, freq: 210 + i * 45, freqEnd: 95, duration: 0.065, gain: 0.22, attack: 0.002 });
+    });
+    this._tone(ctx, { type: 'triangle', start: 0.36, freq: 523.25, duration: 0.20, gain: 0.14 });
+    this._tone(ctx, { type: 'triangle', start: 0.42, freq: 659.25, duration: 0.22, gain: 0.14 });
+    this._tone(ctx, { type: 'sine', start: 0.48, freq: 783.99, duration: 0.28, gain: 0.16 });
+  }
+
+  playYourTurn() {
+    const ctx = this._canPlay();
+    if (!ctx) return;
+    // Crisp celebratory 3-note attention chime
+    const notes = [659.25, 880, 1318.51];
+    notes.forEach((f, i) => {
+      this._tone(ctx, { type: 'sine', start: i * 0.075, freq: f, duration: 0.26, gain: 0.16, attack: 0.004 });
+      this._tone(ctx, { type: 'triangle', start: i * 0.075, freq: f * 0.5, duration: 0.22, gain: 0.07, attack: 0.004 });
+    });
+  }
+
+  playEmote() {
+    const ctx = this._canPlay();
+    if (!ctx) return;
+    // Cheeky pop + punchy mini-horn
+    this._tone(ctx, { type: 'sine', start: 0.0, freq: 280, freqEnd: 740, duration: 0.09, gain: 0.20, attack: 0.002 });
+    this._tone(ctx, { type: 'sawtooth', start: 0.08, freq: 523.25, duration: 0.14, gain: 0.11, filterFreq: 1600 });
+    this._tone(ctx, { type: 'sawtooth', start: 0.08, freq: 659.25, duration: 0.14, gain: 0.09, filterFreq: 1600 });
+  }
+
+  playPenaltyByVfx(vfx = '') {
+    const ctx = this._canPlay();
+    if (!ctx) return;
+    const key = String(vfx || '').toLowerCase();
+    if (key === 'demolition' || key === 'earthquake') {
+      this.playDemolish();
+      return;
+    }
+    if (key === 'jail' || key === 'taxman') {
+      // Two-tone siren
+      [0.0, 0.24].forEach((t) => {
+        this._tone(ctx, { type: 'sawtooth', start: t, freq: 660, duration: 0.12, gain: 0.12, filterFreq: 1500 });
+        this._tone(ctx, { type: 'sawtooth', start: t + 0.12, freq: 495, duration: 0.12, gain: 0.12, filterFreq: 1300 });
+      });
+      return;
+    }
+    if (key === 'anvil') {
+      // Heavy metallic anvil clang
+      this._tone(ctx, { type: 'square', start: 0.0, freq: 720, freqEnd: 540, duration: 0.34, gain: 0.16, filterFreq: 2200 });
+      this._tone(ctx, { type: 'sine', start: 0.0, freq: 140, freqEnd: 45, duration: 0.28, gain: 0.28 });
+      return;
+    }
+    if (key === 'seal') {
+      // Heavy rubber stamp slam
+      this._tone(ctx, { type: 'sine', start: 0.0, freq: 160, freqEnd: 48, duration: 0.16, gain: 0.32, attack: 0.002 });
+      this._noise(ctx, { start: 0.0, duration: 0.08, gain: 0.24, filterType: 'lowpass', freq: 700 });
+      return;
+    }
+    if (key === 'reverse') {
+      // Rewind whoosh
+      this._tone(ctx, { type: 'triangle', start: 0.0, freq: 760, freqEnd: 220, duration: 0.28, gain: 0.16 });
+      this._tone(ctx, { type: 'triangle', start: 0.24, freq: 220, freqEnd: 620, duration: 0.18, gain: 0.12 });
+      return;
+    }
+    this.playPenalty();
+  }
+
   dispose() {
     if (typeof window !== 'undefined') {
       window.removeEventListener('pointerdown', this._onGesture);

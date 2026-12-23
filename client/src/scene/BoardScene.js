@@ -1105,18 +1105,34 @@ export class BoardScene {
       topMesh.userData.tileId = id;
       group.add(topMesh);
 
-      // Ownership glow strip along the inner edge (-Z local)
+      // Ownership glow strip along the inner edge (-Z local) + full colored border frame & translucent wash
       const ownerStripMat = new THREE.MeshStandardMaterial({
         color: '#ffffff',
         emissive: '#ffffff',
-        emissiveIntensity: 0.72,
-        roughness: 0.25,
-        metalness: 0.2,
+        emissiveIntensity: 0.78,
+        roughness: 0.22,
+        metalness: 0.25,
       });
       const ownerStrip = new THREE.Mesh(stripGeo, ownerStripMat);
       ownerStrip.position.set(0, TILE_HEIGHT + 0.024, -(TILE_SIZE * 0.5 - 0.06));
       ownerStrip.visible = false;
       group.add(ownerStrip);
+
+      const ownerFrame = createFrame('#ffffff', 0.92);
+      ownerFrame.position.y = TILE_HEIGHT + 0.015;
+      ownerFrame.visible = false;
+      group.add(ownerFrame);
+
+      const ownerWashMat = new THREE.MeshBasicMaterial({
+        color: '#ffffff',
+        transparent: true,
+        opacity: 0.22,
+        depthWrite: false,
+      });
+      const ownerWash = new THREE.Mesh(mortgageGeo, ownerWashMat);
+      ownerWash.position.y = TILE_HEIGHT + 0.008;
+      ownerWash.visible = false;
+      group.add(ownerWash);
 
       // Mortgaged overlay
       const mortgageMat = new THREE.MeshBasicMaterial({
@@ -1144,6 +1160,9 @@ export class BoardScene {
         topMat,
         ownerStrip,
         ownerStripMat,
+        ownerFrame,
+        ownerWash,
+        ownerWashMat,
         mortgagePlate,
         hoverFrame,
         selectFrame,
@@ -1274,11 +1293,18 @@ export class BoardScene {
 
       const owner = rt.ownerId ? playersById.get(rt.ownerId) : null;
       if (owner) {
+        const col = owner.color || '#facc15';
         rec.ownerStrip.visible = true;
-        rec.ownerStripMat.color.set(owner.color || '#facc15');
-        rec.ownerStripMat.emissive.set(owner.color || '#facc15');
+        rec.ownerStripMat.color.set(col);
+        rec.ownerStripMat.emissive.set(col);
+        rec.ownerFrame.visible = true;
+        rec.ownerFrame.material.color.set(col);
+        rec.ownerWash.visible = true;
+        rec.ownerWashMat.color.set(col);
       } else {
         rec.ownerStrip.visible = false;
+        rec.ownerFrame.visible = false;
+        rec.ownerWash.visible = false;
       }
 
       rec.mortgagePlate.visible = Boolean(rt.mortgaged);

@@ -399,8 +399,8 @@ export class LobbyModal {
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">
           <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
             <span class="section-label">Hazır Şablon:</span>
-            <button class="btn btn-sm preset-btn" data-preset="default" ${disabledAttr}>Kaos Şehri</button>
-            <button class="btn btn-sm preset-btn" data-preset="istanbul" ${disabledAttr}>İstanbul Kaos</button>
+            <button class="btn btn-sm preset-btn" data-preset="default" ${disabledAttr}>İstanbul × Bornova</button>
+            <button class="btn btn-sm preset-btn" data-preset="istanbul" ${disabledAttr}>Klasik İstanbul</button>
             <button class="btn btn-sm preset-btn" data-preset="campus" ${disabledAttr}>Kampüs Kaosu</button>
           </div>
           <div style="display:flex;gap:6px;">

@@ -168,6 +168,9 @@ const hud = new HudManager(hudRoot, {
   onSendChat: (text) => {
     net.sendChat(text).catch(() => {});
   },
+  onSendEmote: (emoteId) => {
+    net.sendEmote(emoteId).catch(() => {});
+  },
 });
 
 const modals = new Modals(modalRoot, toastRoot, {
@@ -193,16 +196,20 @@ const modals = new Modals(modalRoot, toastRoot, {
     net.auctionPass().catch(() => {});
   },
   onBuildHouse: (tileId) => {
-    soundFX.playBuild();
+    soundFX.playBuildHammer();
     net.buildHouse(tileId).catch(() => {});
   },
   onSellHouse: (tileId) => {
-    soundFX.playCash();
+    soundFX.playCashCount();
     net.sellHouse(tileId).catch(() => {});
   },
   onToggleMortgage: (tileId) => {
-    soundFX.playCash();
+    soundFX.playCashCount();
     net.toggleMortgage(tileId).catch(() => {});
+  },
+  onEndTurn: () => {
+    soundFX.playClick();
+    net.endTurn().catch(() => {});
   },
   onProposeTrade: (trade) => {
     soundFX.playClick();
@@ -269,8 +276,21 @@ net.on('event', (evt) => {
       });
       break;
     }
+    case 'turn_changed':
+      if (evt.playerId === net.playerId) {
+        soundFX.playYourTurn();
+        modals.showTurnSplash('🎯 SENİN SIRAN! ZAR AT!');
+      }
+      break;
+    case 'emote':
+      soundFX.playEmote();
+      modals.showEmoteBurst(evt);
+      break;
+    case 'gold_rain':
+      soundFX.playCashCount();
+      break;
     case 'card_popup':
-      if (evt.category === 'penalty') soundFX.playPenalty();
+      if (evt.category === 'penalty') soundFX.playPenaltyByVfx(evt.vfx);
       else if (evt.category === 'chaos') soundFX.playChaos();
       else soundFX.playPerk();
       modals.showToast({
@@ -317,7 +337,7 @@ net.on('event', (evt) => {
           durationMs: 3200,
         });
       } else {
-        soundFX.playBuild();
+        soundFX.playBuildHammer();
         modals.showToast({
           category: 'money',
           emoji: '🏗️',
@@ -340,7 +360,9 @@ net.on('event', (evt) => {
       });
       break;
     case 'rent_paid': {
-      soundFX.playCash();
+      if (evt.fromPlayerId === net.playerId) soundFX.playRentPay();
+      else if (evt.toPlayerId === net.playerId || evt.wiretapPlayerId === net.playerId) soundFX.playCashCount();
+      else soundFX.playCash();
       if (typeof evt.tileId === 'number') boardScene.focusTile(evt.tileId);
       const notes = [];
       if (evt.shieldUsed) notes.push('🕶️ %50 kalkan');

@@ -31,6 +31,7 @@ export const EVENTS = {
 
   // Chat / quick reactions
   SEND_CHAT: 'chat:send',
+  SEND_EMOTE: 'chat:emote',
 
   // Server -> Client broadcasts
   STATE_SYNC: 'state:sync',

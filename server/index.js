@@ -301,11 +301,19 @@ io.on('connection', (socket) => {
     )
   );
 
-  // Chat
+  // Chat & Emotes
   socket.on(EVENTS.SEND_CHAT, (payload, cb) => {
     const ctx = getSocketContext(socket);
     if (!ctx) return safeCb(cb, { ok: false, error: 'Bir odaya bağlı değilsin.' });
     const res = ctx.room.sendChat(ctx.playerId, payload?.text);
+    if (res?.ok) broadcastState(ctx.room);
+    return safeCb(cb, res);
+  });
+
+  socket.on(EVENTS.SEND_EMOTE, (payload, cb) => {
+    const ctx = getSocketContext(socket);
+    if (!ctx) return safeCb(cb, { ok: false, error: 'Bir odaya bağlı değilsin.' });
+    const res = ctx.room.sendEmote(ctx.playerId, payload?.emoteId);
     if (res?.ok) broadcastState(ctx.room);
     return safeCb(cb, res);
   });
@@ -320,6 +328,18 @@ io.on('connection', (socket) => {
     }
   });
 });
+
+// Tick 25s turn timers & smooth auto-end turns every 500ms
+const turnTickInterval = setInterval(() => {
+  const now = Date.now();
+  for (const room of rooms.values()) {
+    const res = room.tickTimers(now);
+    if (res.acted) {
+      broadcastState(room);
+    }
+  }
+}, 500);
+turnTickInterval.unref();
 
 // Cleanup stale rooms where all humans have left for > 10 minutes
 const cleanupInterval = setInterval(() => {

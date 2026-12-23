@@ -178,11 +178,20 @@ test('3. Property purchase, rent calculation (monopoly, buildings, festival, inf
   // Level 0 with monopoly -> baseRent (14) * 1.5 = 21
   assert.equal(room.calculateRent(1), 21);
 
+  // Business Tour rule: must stand on tile 1 to build, max once per turn
+  const bWrongPos = room.buildHouse(p1.id, 1);
+  assert.equal(bWrongPos.ok, false);
+  p1.position = 1;
+
   // Build level 1 on tile 1 -> baseRent (14) * 2.2 = 31
   const b1 = room.buildHouse(p1.id, 1);
   assert.equal(b1.ok, true);
   assert.equal(room.properties[1].level, 1);
   assert.equal(room.calculateRent(1), Math.round(14 * 2.2));
+
+  // Second build in same turn is rejected
+  const bTwice = room.buildHouse(p1.id, 1);
+  assert.equal(bTwice.ok, false);
 
   // Add festival (+50%) and inflation (+30%)
   room.properties[1].festivalTurns = 2;
