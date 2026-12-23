@@ -1,3 +1,4 @@
+import { graphicsControl } from '../scene/BoardView.js';
 import {
   COLOR_GROUPS,
   MAX_PLAYERS,
@@ -111,7 +112,8 @@ export class LobbyModal {
     this.draftBoard = null;
     this.lastState = null;
     this.myId = null;
-    this.initialName = localStorage.getItem('kaospoly_name') || '';
+    this.initialName = '';
+    try { this.initialName = localStorage.getItem('kaospoly_name') || ''; } catch {}
     const params = new URLSearchParams(window.location.search);
     this.initialRoomCode = (params.get('room') || '').toUpperCase().slice(0, 10);
   }
@@ -148,6 +150,10 @@ export class LobbyModal {
     this._renderRoomLobby(state, myId);
   }
 
+  _saveName(name) {
+    try { localStorage.setItem('kaospoly_name', name); } catch {}
+  }
+
   _renderLanding() {
     this.rootEl.innerHTML = `
       <div class="modal-backdrop">
@@ -161,7 +167,10 @@ export class LobbyModal {
           </div>
 
           <div class="section-box">
-            <div class="section-label">Oyuncu Adın</div>
+            <div class="landing-settings">
+              <label class="section-label" for="landing-name">Oyuncu Adın</label>
+              <label>Grafik ${graphicsControl()}</label>
+            </div>
             <input id="landing-name" type="text" maxlength="18" placeholder="Örn: Kaptan Kaos" value="${esc(this.initialName)}" />
           </div>
 
@@ -197,7 +206,7 @@ export class LobbyModal {
     const saveName = () => {
       const n = nameInput.value.trim();
       this.initialName = n;
-      if (n) localStorage.setItem('kaospoly_name', n);
+      if (n) this._saveName(n);
       return n || `Oyuncu ${Math.floor(10 + Math.random() * 89)}`;
     };
 
@@ -239,6 +248,7 @@ export class LobbyModal {
               <button id="tab-players" class="btn btn-sm ${this.tab === 'players' ? 'btn-primary' : ''}">👥 Oyuncular (${state.players.length}/${MAX_PLAYERS})</button>
               <button id="tab-rules" class="btn btn-sm ${this.tab === 'rules' ? 'btn-primary' : ''}">⚙️ Mod & Kurallar</button>
               <button id="tab-board" class="btn btn-sm ${this.tab === 'board' ? 'btn-primary' : ''}">🗺️ Tahta</button>
+              ${graphicsControl()}
               <button id="btn-leave-room" class="btn btn-sm btn-danger" title="Odadan Çık">✕</button>
             </div>
           </div>
@@ -436,7 +446,7 @@ export class LobbyModal {
       saveNameBtn.addEventListener('click', () => {
         const n = nameInput.value.trim();
         if (n) {
-          localStorage.setItem('kaospoly_name', n);
+          this._saveName(n);
           this.cb.onUpdatePlayer({ name: n });
         }
       });
@@ -525,7 +535,7 @@ export class LobbyModal {
 
         ${isHost ? `
           <div style="display:flex;justify-content:flex-end;gap:10px;">
-            <button id="btn-apply-board" class="btn btn-primary">💾 Değişiklikleri 3D Tahtaya Uygula</button>
+            <button id="btn-apply-board" class="btn btn-primary">💾 Değişiklikleri Tahtaya Uygula</button>
           </div>
         ` : `<div style="font-size:0.8rem;color:var(--text-muted);text-align:right;">Sadece oda kurucusu tahtayı düzenleyebilir.</div>`}
       </div>

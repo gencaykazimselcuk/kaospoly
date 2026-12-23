@@ -3,10 +3,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
-  COLOR_GROUPS,
   createDefaultBoardConfig,
   getTileGridCoords,
 } from '../../../shared/boardConfig.js';
+import { createTileCanvas, createArenaCanvas, roundedRect } from './boardArt.js';
 import { Dice3D } from './Dice3D.js';
 import { Pieces3D } from './Pieces3D.js';
 import { Effects3D } from './Effects3D.js';
@@ -58,458 +58,15 @@ function getTileWorldTransform(tileId, type = 'property') {
   };
 }
 
-// --- Pure Canvas 2D Vector Icons (Zero emoji tofu!) ---
-
-function drawVectorIcon(ctx, kind, cx, cy, r, accent = '#facc15') {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-
-  if (kind === 'start') {
-    // Bold forward chevron arrow + star glow
-    ctx.fillStyle = accent;
-    ctx.beginPath();
-    ctx.moveTo(-r * 0.78, -r * 0.28);
-    ctx.lineTo(r * 0.12, -r * 0.28);
-    ctx.lineTo(r * 0.12, -r * 0.65);
-    ctx.lineTo(r * 0.88, 0);
-    ctx.lineTo(r * 0.12, r * 0.65);
-    ctx.lineTo(r * 0.12, r * 0.28);
-    ctx.lineTo(-r * 0.78, r * 0.28);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 6;
-    ctx.stroke();
-  } else if (kind === 'jail') {
-    // Steel prison bars + padlock
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 10;
-    ctx.strokeRect(-r * 0.72, -r * 0.65, r * 1.44, r * 1.3);
-    for (let i = -2; i <= 2; i++) {
-      ctx.beginPath();
-      ctx.moveTo(i * r * 0.26, -r * 0.65);
-      ctx.lineTo(i * r * 0.26, r * 0.65);
-      ctx.stroke();
-    }
-    ctx.fillStyle = '#f59e0b';
-    ctx.fillRect(-r * 0.3, -r * 0.05, r * 0.6, r * 0.45);
-    ctx.strokeStyle = '#fef08a';
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    ctx.arc(0, -r * 0.05, r * 0.2, Math.PI, 0);
-    ctx.stroke();
-  } else if (kind === 'freeparking') {
-    // Crown + Money Bag pot emblem
-    ctx.fillStyle = '#facc15';
-    ctx.beginPath();
-    ctx.moveTo(-r * 0.72, r * 0.35);
-    ctx.lineTo(-r * 0.82, -r * 0.35);
-    ctx.lineTo(-r * 0.32, 0);
-    ctx.lineTo(0, -r * 0.62);
-    ctx.lineTo(r * 0.32, 0);
-    ctx.lineTo(r * 0.82, -r * 0.35);
-    ctx.lineTo(r * 0.72, r * 0.35);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#fef9c3';
-    ctx.lineWidth = 5;
-    ctx.stroke();
-
-    ctx.fillStyle = '#fef08a';
-    ctx.fillRect(-r * 0.72, r * 0.38, r * 1.44, r * 0.22);
-  } else if (kind === 'gotojail') {
-    // Siren / Audit shield badge
-    ctx.fillStyle = '#ef4444';
-    ctx.beginPath();
-    ctx.arc(0, r * 0.08, r * 0.56, Math.PI, 0);
-    ctx.lineTo(r * 0.56, r * 0.48);
-    ctx.lineTo(-r * 0.56, r * 0.48);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#fecaca';
-    ctx.lineWidth = 6;
-    ctx.stroke();
-
-    // Siren light rays
-    ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 8;
-    for (let i = -2; i <= 2; i++) {
-      const a = -Math.PI / 2 + i * 0.42;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * r * 0.68, r * 0.05 + Math.sin(a) * r * 0.68);
-      ctx.lineTo(Math.cos(a) * r * 0.96, r * 0.05 + Math.sin(a) * r * 0.96);
-      ctx.stroke();
-    }
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(-r * 0.68, r * 0.46, r * 1.36, r * 0.24);
-  } else if (kind === 'reward') {
-    // Gift box + star sparkle
-    ctx.fillStyle = '#14b8a6';
-    ctx.fillRect(-r * 0.62, -r * 0.28, r * 1.24, r * 0.92);
-    ctx.fillStyle = '#0d9488';
-    ctx.fillRect(-r * 0.72, -r * 0.52, r * 1.44, r * 0.3);
-    // Gold ribbon
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(-r * 0.14, -r * 0.52, r * 0.28, r * 1.16);
-    ctx.fillRect(-r * 0.62, r * 0.05, r * 1.24, r * 0.22);
-    // Bow loops
-    ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.ellipse(-r * 0.26, -r * 0.62, r * 0.24, r * 0.14, -0.35, 0, Math.PI * 2);
-    ctx.ellipse(r * 0.26, -r * 0.62, r * 0.24, r * 0.14, 0.35, 0, Math.PI * 2);
-    ctx.stroke();
-  } else if (kind === 'penalty') {
-    // Stylized skull / hazard danger icon
-    ctx.fillStyle = '#fef2f2';
-    ctx.beginPath();
-    ctx.arc(0, -r * 0.12, r * 0.56, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillRect(-r * 0.32, r * 0.22, r * 0.64, r * 0.36);
-
-    // Eyes
-    ctx.fillStyle = '#991b1b';
-    ctx.beginPath();
-    ctx.arc(-r * 0.22, -r * 0.12, r * 0.14, 0, Math.PI * 2);
-    ctx.arc(r * 0.22, -r * 0.12, r * 0.14, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Nose & teeth
-    ctx.beginPath();
-    ctx.moveTo(0, r * 0.02);
-    ctx.lineTo(-r * 0.09, r * 0.18);
-    ctx.lineTo(r * 0.09, r * 0.18);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.strokeStyle = '#991b1b';
-    ctx.lineWidth = 6;
-    for (let x = -0.18; x <= 0.19; x += 0.18) {
-      ctx.beginPath();
-      ctx.moveTo(x * r, r * 0.36);
-      ctx.lineTo(x * r, r * 0.58);
-      ctx.stroke();
-    }
-  } else if (kind === 'chaos') {
-    // Roulette Chaos Wheel + Lightning Bolt
-    const slices = ['#ec4899', '#8b5cf6', '#f59e0b', '#06b6d4', '#ef4444', '#22c55e'];
-    for (let i = 0; i < 6; i++) {
-      const a0 = (i / 6) * Math.PI * 2;
-      const a1 = ((i + 1) / 6) * Math.PI * 2;
-      ctx.fillStyle = slices[i];
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.arc(0, 0, r * 0.78, a0, a1);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Center lightning bolt
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.moveTo(r * 0.08, -r * 0.45);
-    ctx.lineTo(-r * 0.25, r * 0.06);
-    ctx.lineTo(r * 0.02, r * 0.06);
-    ctx.lineTo(-r * 0.12, r * 0.48);
-    ctx.lineTo(r * 0.28, -r * 0.06);
-    ctx.lineTo(0, -r * 0.06);
-    ctx.closePath();
-    ctx.fill();
-  } else if (kind === 'transit') {
-    // Sleek Metro / Train front icon
-    ctx.fillStyle = '#334155';
-    ctx.beginPath();
-    ctx.roundRect(-r * 0.56, -r * 0.62, r * 1.12, r * 1.05, 16);
-    ctx.fill();
-    ctx.strokeStyle = '#94a3b8';
-    ctx.lineWidth = 5;
-    ctx.stroke();
-
-    // Windshield
-    ctx.fillStyle = '#38bdf8';
-    ctx.beginPath();
-    ctx.roundRect(-r * 0.42, -r * 0.44, r * 0.84, r * 0.42, 8);
-    ctx.fill();
-
-    // Headlights
-    ctx.fillStyle = '#fde047';
-    ctx.beginPath();
-    ctx.arc(-r * 0.30, r * 0.20, r * 0.11, 0, Math.PI * 2);
-    ctx.arc(r * 0.30, r * 0.20, r * 0.11, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Rails
-    ctx.strokeStyle = '#64748b';
-    ctx.lineWidth = 7;
-    ctx.beginPath();
-    ctx.moveTo(-r * 0.42, r * 0.46);
-    ctx.lineTo(-r * 0.62, r * 0.72);
-    ctx.moveTo(r * 0.42, r * 0.46);
-    ctx.lineTo(r * 0.62, r * 0.72);
-    ctx.stroke();
-  }
-
-  ctx.restore();
-}
-
-function drawWrappedText(ctx, text, cx, startY, maxWidth, lineHeight, maxLines = 2) {
-  const words = String(text || '').trim().split(/\s+/);
-  const lines = [];
-  let current = '';
-
-  for (const word of words) {
-    const test = current ? `${current} ${word}` : word;
-    if (ctx.measureText(test).width <= maxWidth || !current) {
-      current = test;
-    } else {
-      lines.push(current);
-      current = word;
-      if (lines.length >= maxLines - 1) break;
-    }
-  }
-  if (current) lines.push(current);
-  if (lines.length > maxLines) lines.length = maxLines;
-
-  const totalH = (lines.length - 1) * lineHeight;
-  lines.forEach((line, idx) => {
-    ctx.fillText(line, cx, startY - totalH * 0.5 + idx * lineHeight, maxWidth);
-  });
-}
-
-function createTileTexture(tile, currencySymbol = '₺') {
-  const size = 512;
-  const outSize = 256; // 75% lower GPU VRAM while staying crisp on tabletop
-  const canvas = document.createElement('canvas');
-  canvas.width = outSize;
-  canvas.height = outSize;
-  const ctx = canvas.getContext('2d');
-  ctx.scale(outSize / size, outSize / size);
-
-  const isProperty = tile.type === 'property';
-  const isTransit = isProperty && tile.group === 'transit';
-  const groupInfo = tile.group ? COLOR_GROUPS[tile.group] : null;
-
-  if (isProperty && !isTransit) {
-    // Premium ivory cardstock property tile
-    const bg = ctx.createLinearGradient(0, 0, 0, size);
-    bg.addColorStop(0, '#fcfaf2');
-    bg.addColorStop(1, '#ede6d3');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, size, size);
-
-    // Subtle paper inset frame
-    ctx.strokeStyle = 'rgba(30, 41, 59, 0.18)';
-    ctx.lineWidth = 8;
-    ctx.strokeRect(12, 12, size - 24, size - 24);
-
-    // Rich top color group band (inner edge)
-    const bandHex = groupInfo?.hex || '#64748b';
-    ctx.fillStyle = bandHex;
-    ctx.fillRect(16, 16, size - 32, 124);
-
-    // Subtle gloss sheen on band
-    const sheen = ctx.createLinearGradient(0, 16, 0, 140);
-    sheen.addColorStop(0, 'rgba(255,255,255,0.28)');
-    sheen.addColorStop(1, 'rgba(0,0,0,0.12)');
-    ctx.fillStyle = sheen;
-    ctx.fillRect(16, 16, size - 32, 124);
-
-    // Gold divider under color band
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(16, 138, size - 32, 8);
-
-    // Tile Name
-    ctx.fillStyle = '#0f172a';
-    ctx.font = '800 44px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    drawWrappedText(ctx, tile.name, size / 2, 232, size - 64, 48, 2);
-
-    // Subtitle
-    ctx.fillStyle = '#475569';
-    ctx.font = '600 26px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.fillText(tile.subtitle || '', size / 2, 336, size - 56);
-
-    // Price pill at bottom
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath();
-    ctx.roundRect(96, 392, size - 192, 74, 18);
-    ctx.fill();
-    ctx.strokeStyle = '#d4af37';
-    ctx.lineWidth = 4;
-    ctx.stroke();
-
-    ctx.fillStyle = '#fef08a';
-    ctx.font = '800 38px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.fillText(`${tile.price} ${currencySymbol}`, size / 2, 431, size - 210);
-  } else if (isTransit) {
-    // Sleek steel-slate transit tile
-    const bg = ctx.createLinearGradient(0, 0, 0, size);
-    bg.addColorStop(0, '#1e293b');
-    bg.addColorStop(1, '#0f172a');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, size, size);
-
-    ctx.strokeStyle = '#94a3b8';
-    ctx.lineWidth = 8;
-    ctx.strokeRect(14, 14, size - 28, size - 28);
-
-    drawVectorIcon(ctx, 'transit', size / 2, 154, 86);
-
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '800 44px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    drawWrappedText(ctx, tile.name, size / 2, 294, size - 56, 46, 2);
-
-    ctx.fillStyle = '#38bdf8';
-    ctx.font = '800 38px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.fillText(`${tile.price} ${currencySymbol}`, size / 2, 424, size - 70);
-  } else {
-    // Special action / corner tiles (rich dark luxury palettes)
-    const palettes = {
-      start:       { c0: '#064e3b', c1: '#022c22', border: '#34d399', title: '#ecfdf5', sub: '#6ee7b7', iconAccent: '#facc15' },
-      jail:        { c0: '#334155', c1: '#0f172a', border: '#f59e0b', title: '#fef3c7', sub: '#fbbf24', iconAccent: '#f59e0b' },
-      freeparking: { c0: '#4c1d95', c1: '#1e1b4b', border: '#facc15', title: '#fef08a', sub: '#e9d5ff', iconAccent: '#facc15' },
-      gotojail:    { c0: '#7f1d1d', c1: '#270a0a', border: '#f87171', title: '#fee2e2', sub: '#fca5a5', iconAccent: '#ef4444' },
-      reward:      { c0: '#134e4a', c1: '#042f2e', border: '#2dd4bf', title: '#ccfbf1', sub: '#5eead4', iconAccent: '#facc15' },
-      penalty:     { c0: '#7c2d12', c1: '#3b0a0a', border: '#fb923c', title: '#ffedd5', sub: '#fdba74', iconAccent: '#ef4444' },
-      chaos:       { c0: '#581c87', c1: '#1e1038', border: '#e879f9', title: '#fae8ff', sub: '#f0abfc', iconAccent: '#facc15' },
-    };
-    const pal = palettes[tile.type] || palettes.chaos;
-
-    const bg = ctx.createRadialGradient(size * 0.5, size * 0.4, 30, size * 0.5, size * 0.5, size * 0.72);
-    bg.addColorStop(0, pal.c0);
-    bg.addColorStop(1, pal.c1);
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, size, size);
-
-    ctx.strokeStyle = pal.border;
-    ctx.lineWidth = 10;
-    ctx.strokeRect(16, 16, size - 32, size - 32);
-
-    drawVectorIcon(ctx, tile.type, size / 2, 162, 92, pal.iconAccent);
-
-    ctx.fillStyle = pal.title;
-    ctx.font = '900 42px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    drawWrappedText(ctx, tile.name, size / 2, 326, size - 58, 46, 2);
-
-    ctx.fillStyle = pal.sub;
-    ctx.font = '700 28px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.fillText(tile.subtitle || '', size / 2, 434, size - 56);
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
+function createTileTexture(tile, currencySymbol) {
+  const tex = new THREE.CanvasTexture(createTileCanvas(tile, currencySymbol));
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   return tex;
 }
 
-function createArenaMatTexture(themeName = 'Kaos Şehri') {
-  const size = 1024;
-  const outSize = 512; // 75% lower GPU VRAM
-  const canvas = document.createElement('canvas');
-  canvas.width = outSize;
-  canvas.height = outSize;
-  const ctx = canvas.getContext('2d');
-  ctx.scale(outSize / size, outSize / size);
-
-  // Deep luxury velvet emerald-slate radial gradient
-  const grad = ctx.createRadialGradient(size / 2, size / 2, 80, size / 2, size / 2, size * 0.72);
-  grad.addColorStop(0, '#132a36');
-  grad.addColorStop(0.55, '#0d1f2a');
-  grad.addColorStop(1, '#07111a');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
-
-  // Fine woven felt grain texture
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.015)';
-  for (let i = 0; i < 4200; i++) {
-    ctx.fillRect(Math.random() * size, Math.random() * size, 2, 2);
-  }
-
-  // Art-Deco geometric gold framing
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.36)';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(38, 38, size - 76, size - 76);
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.18)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(56, 56, size - 112, size - 112);
-
-  // Subtle compass ring in center
-  ctx.save();
-  ctx.translate(size / 2, size / 2);
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.20)';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.arc(0, 0, 290, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(0, 0, 268, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // Radiating subtle deco ticks
-  for (let i = 0; i < 32; i++) {
-    const a = (i / 32) * Math.PI * 2;
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * 268, Math.sin(a) * 268);
-    ctx.lineTo(Math.cos(a) * 290, Math.sin(a) * 290);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // Diagonal card deck slot outlines
-  const drawCardSlot = (cx, cy, angle, label, strokeCol) => {
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(angle);
-    ctx.strokeStyle = strokeCol;
-    ctx.lineWidth = 4;
-    ctx.setLineDash([12, 8]);
-    ctx.strokeRect(-112, -74, 224, 148);
-    ctx.setLineDash([]);
-    ctx.fillStyle = strokeCol;
-    ctx.font = '800 24px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(label, 0, 0);
-    ctx.restore();
-  };
-  drawCardSlot(215, 225, -Math.PI / 4, 'ÖDÜL KASASI', 'rgba(45, 212, 191, 0.45)');
-  drawCardSlot(809, 799, -Math.PI / 4, 'ABSÜRT CEZA', 'rgba(248, 113, 113, 0.45)');
-
-  // Bold metallic-styled KAOSPOLY emblem
-  ctx.save();
-  ctx.translate(size / 2, size / 2 + 12);
-  const titleGrad = ctx.createLinearGradient(0, -56, 0, 48);
-  titleGrad.addColorStop(0, '#fef08a');
-  titleGrad.addColorStop(0.5, '#eab308');
-  titleGrad.addColorStop(1, '#a16207');
-
-  ctx.font = '900 112px system-ui, -apple-system, Segoe UI, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
-  ctx.shadowBlur = 18;
-  ctx.fillStyle = titleGrad;
-  ctx.fillText('KAOSPOLY', 0, -10);
-
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = 'rgba(248, 250, 252, 0.72)';
-  ctx.font = '700 32px system-ui, -apple-system, Segoe UI, sans-serif';
-  ctx.fillText(String(themeName || 'KAOS ŞEHRİ').toUpperCase(), 0, 68, 520);
-  ctx.restore();
-
-  const tex = new THREE.CanvasTexture(canvas);
+function createArenaMatTexture(themeName) {
+  const tex = new THREE.CanvasTexture(createArenaCanvas(themeName));
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;
@@ -524,7 +81,7 @@ function createPotBadgeTexture(potAmount, currencySymbol) {
   ctx.clearRect(0, 0, 384, 112);
   ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
   ctx.beginPath();
-  ctx.roundRect(12, 12, 360, 88, 22);
+  roundedRect(ctx, 12, 12, 360, 88, 22);
   ctx.fill();
   ctx.strokeStyle = '#facc15';
   ctx.lineWidth = 5;
@@ -602,13 +159,19 @@ function extractTileRuntimes(state, boardConfig) {
 }
 
 export class BoardScene {
-  constructor(containerEl, { onTileClick } = {}) {
+  constructor(containerEl, { onTileClick, canvas, context, mode, adaptive, onFailure }) {
     if (!containerEl) {
       throw new Error('BoardScene requires a valid container element');
     }
     this._container = containerEl;
     this._onTileClick = typeof onTileClick === 'function' ? onTileClick : () => {};
     this._disposed = false;
+    this._onFailure = onFailure;
+    this._adaptive = adaptive;
+    this._low = mode === 'low';
+    this._fps = { high: 60, medium: 45, low: 30 }[mode];
+    this._shadowSize = mode === 'high' ? 1024 : 512;
+    this._pixelRatio = Math.min(window.devicePixelRatio || 1, { high: 1.25, medium: 1, low: 0.75 }[mode]);
 
     this._boardConfig = createDefaultBoardConfig();
     this._tileRecords = [];
@@ -630,10 +193,10 @@ export class BoardScene {
     const w = Math.max(1, containerEl.clientWidth || window.innerWidth);
     const h = Math.max(1, containerEl.clientHeight || window.innerHeight);
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    this.renderer = new THREE.WebGLRenderer({ canvas, context });
+    this.renderer.setPixelRatio(this._pixelRatio);
     this.renderer.setSize(w, h);
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = !this._low;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
@@ -671,7 +234,7 @@ export class BoardScene {
 
     // 4. Studio Lighting + Async HDRI
     this._setupLighting();
-    this._loadHDRI();
+    if (mode === 'high') this._loadHDRI();
 
     // 5. Tabletop + Raised Board + Recessed Velvet Arena + Coin Pot + Card Stacks
     this._boardRoot = new THREE.Group();
@@ -681,7 +244,7 @@ export class BoardScene {
     this._buildTabletop();
     this._buildBoardBase();
     this._buildKaosPot();
-    this._buildDecorativeDecks();
+    if (!this._low) this._buildDecorativeDecks();
     this._buildTiles();
 
     // 6. Subsystems: Dice3D, Pieces3D, Effects3D
@@ -691,7 +254,7 @@ export class BoardScene {
     this._pieces = new Pieces3D((tileId) => {
       const tile = this._boardConfig.tiles[tileId];
       return getTileWorldTransform(tileId, tile?.type || 'property');
-    });
+    }, { loadModels: !this._low });
     this._boardRoot.add(this._pieces.group);
 
     this._effects = new Effects3D({
@@ -712,8 +275,12 @@ export class BoardScene {
     // 9. Animation loop
     this._clock = new THREE.Clock();
     this._elapsed = 0;
-    this._rafId = 0;
-    this._animate();
+    this._nextFrame = 0;
+    this._sampleStart = 0;
+    this._frames = 0;
+    this._onContextLoss = () => this._onFailure('Grafik bağlantısı kesildi. Oyun 2D olarak devam ediyor.');
+    canvas.addEventListener('webglcontextlost', this._onContextLoss);
+    this._rafId = requestAnimationFrame(this._animate);
   }
 
   _setupLighting() {
@@ -725,7 +292,7 @@ export class BoardScene {
     this._keyLight = new THREE.DirectionalLight('#fff5e6', 2.25);
     this._keyLight.position.set(11, 24, 13);
     this._keyLight.castShadow = true;
-    this._keyLight.shadow.mapSize.set(1024, 1024);
+    this._keyLight.shadow.mapSize.set(this._shadowSize, this._shadowSize);
     this._keyLight.shadow.camera.near = 6;
     this._keyLight.shadow.camera.far = 55;
     const d = 14.5;
@@ -779,6 +346,8 @@ export class BoardScene {
     table.position.y = -0.64;
     table.receiveShadow = true;
     this.scene.add(table);
+
+    if (this._low) return;
 
     // Asynchronously load Patch.gg fine_grained_wood PBR maps
     const texLoader = new THREE.TextureLoader();
@@ -1273,6 +842,7 @@ export class BoardScene {
     const playersById = new Map(players.map((p) => [p.id, p]));
     const activePlayerId =
       state.currentPlayerId ||
+      players[state.currentPlayerIndex]?.id ||
       (typeof state.turnIndex === 'number' && players[state.turnIndex]?.id) ||
       null;
 
@@ -1373,11 +943,13 @@ export class BoardScene {
     if (type === 'dice_rolled' || type === 'roll' || (diceArr && diceArr.length >= 2)) {
       const isLoaded = Boolean(evt.loadedDiceUsed || evt.isLoaded || evt.loaded || evt.loadedDice);
       this._dice.roll(diceArr ? diceArr[0] : 1, diceArr ? diceArr[1] : 1, isLoaded);
-      if (isLoaded) {
+      if (isLoaded && !this._low) {
         this._effects.playSparkle(new THREE.Vector3(0, ARENA_Y + 0.6, 0.5), '#facc15');
       }
       return;
     }
+
+    if (this._low) return;
 
     // 2. Hostile takeover / Betrayal / Crisis VFX
     if (type === 'hostile_takeover' || vfx === 'takeover') {
@@ -1550,15 +1122,47 @@ export class BoardScene {
     };
   }
 
-  _animate = () => {
+  _animate = (now) => {
     if (this._disposed) return;
-    this._rafId = requestAnimationFrame(this._animate);
-
     if (document.hidden) {
+      this._sampleStart = 0;
       this._clock.getDelta();
-      return;
+    } else if (now >= this._nextFrame - 1) {
+      const interval = 1000 / this._fps;
+      this._nextFrame = now - this._nextFrame > interval ? now + interval : this._nextFrame + interval;
+      try {
+        this._renderFrame();
+        if (this._adaptive) this._adjustQuality(now);
+      } catch (error) {
+        this._onFailure('3D görüntü kesildi. Oyun 2D olarak devam ediyor.', error);
+        return;
+      }
     }
+    if (!this._disposed) this._rafId = requestAnimationFrame(this._animate);
+  };
 
+  _adjustQuality(now) {
+    if (!this._sampleStart) {
+      this._sampleStart = now;
+      this._frames = 0;
+    }
+    this._frames++;
+    const elapsed = now - this._sampleStart;
+    if (elapsed < 3000) return;
+    const fps = this._frames * 1000 / elapsed;
+    this._sampleStart = 0;
+    if (fps >= 24) return;
+    if (this._pixelRatio > 0.75) {
+      this._pixelRatio = 0.75;
+      this._fps = 30;
+      this.renderer.shadowMap.enabled = false;
+      this.renderer.setPixelRatio(this._pixelRatio);
+    } else if (fps < 15) {
+      this._onFailure('Akıcı oyun için 2D görünüme geçildi. Grafik menüsünden 3D seçebilirsin.');
+    }
+  }
+
+  _renderFrame() {
     const dt = Math.min(0.05, this._clock.getDelta());
     this._elapsed += dt;
 
@@ -1655,7 +1259,9 @@ export class BoardScene {
       }
     });
 
+    dom.removeEventListener('webglcontextlost', this._onContextLoss);
     this.renderer.dispose();
+    if (!this.renderer.getContext().isContextLost()) this.renderer.forceContextLoss();
     if (dom.parentNode === this._container) {
       this._container.removeChild(dom);
     }

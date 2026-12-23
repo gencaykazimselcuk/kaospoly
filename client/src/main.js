@@ -1,6 +1,7 @@
 import './ui/styles.css';
+import './ui/graphics.css';
 import { NetworkClient } from './network.js';
-import { BoardScene } from './scene/BoardScene.js';
+import { BoardView } from './scene/BoardView.js';
 import { soundFX } from './audio.js';
 import { LobbyModal } from './ui/LobbyModal.js';
 import { HudManager } from './ui/HudManager.js';
@@ -23,25 +24,23 @@ const maybeFocusTile = (tileId) => {
   }
 };
 
-// Initialize 3D Three.js Board Scene immediately so the 3D world spins/glows right behind the Lobby!
-const boardScene = new BoardScene(sceneContainer, {
-  onTileClick: (tileId) => {
-    if (!currentState || currentState.phase === PHASES.LOBBY) return;
-    soundFX.playClick();
-    modals.inspectTile(tileId);
-  },
+const boardScene = new BoardView(sceneContainer, (tileId) => {
+  if (!currentState || currentState.phase === PHASES.LOBBY) return;
+  soundFX.playClick();
+  modals.inspectTile(tileId);
+}, (description) => {
+  modals.showToast({ category: 'info', title: '2D tahta', description, durationMs: 4800 });
 });
 
-// Show default 3D board right away behind landing screen
-boardScene.syncState({
+const preview = {
   phase: PHASES.LOBBY,
   boardConfig: createDefaultBoardConfig(),
   pot: 150,
   players: [],
   properties: {},
-  taxCollector: { active: false, position: 24, turnsLeft: 0 },
+  taxCollector: null,
   activeChaos: [],
-});
+};
 
 const copyInvite = async (roomCode) => {
   const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(roomCode)}`;
@@ -65,10 +64,19 @@ const copyInvite = async (roomCode) => {
   }
 };
 
+function setRoomInUrl(roomCode) {
+  const url = new URL(location.href);
+  if (roomCode) url.searchParams.set('room', roomCode);
+  else url.searchParams.delete('room');
+  history.replaceState({}, '', url);
+}
+
 const leaveRoom = () => {
   net.clearSavedSession();
   currentState = null;
-  window.history.replaceState({}, '', window.location.pathname);
+  boardScene.useFlatBoard();
+  boardScene.syncState(preview);
+  setRoomInUrl(null);
   modals.cancelPerkTargeting();
   modals.closeAll();
   hud.render(null, null);
@@ -80,18 +88,14 @@ const lobby = new LobbyModal(modalRoot, {
     soundFX.playClick();
     try {
       const res = await net.createRoom(name);
-      if (res.roomCode) {
-        window.history.replaceState({}, '', `?room=${encodeURIComponent(res.roomCode)}`);
-      }
+      if (res.roomCode) setRoomInUrl(res.roomCode);
     } catch {}
   },
   onJoinRoom: async (code, name) => {
     soundFX.playClick();
     try {
       const res = await net.joinRoom(code, name);
-      if (res.roomCode) {
-        window.history.replaceState({}, '', `?room=${encodeURIComponent(res.roomCode)}`);
-      }
+      if (res.roomCode) setRoomInUrl(res.roomCode);
     } catch {}
   },
   onUpdatePlayer: (patch) => {
@@ -113,7 +117,7 @@ const lobby = new LobbyModal(modalRoot, {
         modals.showToast({
           category: 'info',
           emoji: '🗺️',
-          title: '3D Tahta Güncellendi!',
+          title: 'Tahta Güncellendi!',
           description: 'Tüm şehir ve bina isimleri odadaki herkeste yenilendi.',
           durationMs: 2600,
         });
@@ -328,6 +332,7 @@ const modals = new Modals(modalRoot, toastRoot, {
 
 // Wire network events
 net.on('state', (state) => {
+  const enteredRoom = state.roomCode !== currentState?.roomCode;
   const prevPhase = currentState?.phase;
   currentState = state;
   try {
@@ -336,6 +341,7 @@ net.on('state', (state) => {
     console.error('[BoardScene syncState error]', err);
   }
 
+  if (enteredRoom) boardScene.selectMode();
   if (state.phase === PHASES.LOBBY) {
     hud.render(state, net.playerId);
     lobby.render(state, net.playerId);
@@ -569,6 +575,7 @@ net.on('error', (msg) => {
 // Keyboard shortcuts (Space to roll / end turn, R to reset camera, Esc to close modal)
 window.addEventListener('keydown', (e) => {
   if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+  if (e.code === 'Space' && e.target?.tagName === 'BUTTON') return;
   if (e.key === 'Escape') {
     modals.cancelPerkTargeting();
     modals.closeAll();
@@ -590,5 +597,15 @@ window.addEventListener('keydown', (e) => {
 });
 
 // Render initial landing modal and connect socket
+const connectionNotice = document.getElementById('connection-notice');
+net.on('connection', ({ connected, failed }) => {
+  connectionNotice.hidden = connected;
+  connectionNotice.textContent = failed
+    ? 'Sunucuya ulaşılamadı. Tekrar bağlan'
+    : 'Sunucuya bağlanılıyor…';
+  connectionNotice.disabled = !failed;
+});
+connectionNotice.addEventListener('click', () => net.socket.connect());
 lobby.render(null, null);
 net.connect();
+boardScene.syncState(preview);

@@ -766,7 +766,7 @@ function getSlotOffsets(count, index, isPropertyWithBuilding) {
 }
 
 export class Pieces3D {
-  constructor(getTileTransform) {
+  constructor(getTileTransform, { loadModels = true } = {}) {
     this.group = new THREE.Group();
     this.group.name = 'Pieces3D';
     // Callback returning { pos: Vector3, rotY: number, type: string }
@@ -786,7 +786,7 @@ export class Pieces3D {
     this.group.add(this._taxCollector.root);
 
     this._elapsed = 0;
-    this._loadBuildingGLBs();
+    if (loadModels) this._loadBuildingGLBs();
   }
 
   _loadBuildingGLBs() {

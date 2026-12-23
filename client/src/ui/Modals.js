@@ -519,7 +519,7 @@ export class Modals {
           <div>
             <strong>${esc(card.emoji)} ${esc(card.name)}</strong>
             <span style="font-size:0.84rem;color:var(--text-muted);margin-left:6px;">
-              ${card.targetType === 'opponent_player' ? 'Hedef oyuncuyu seç:' : 'Parlayan 3D kareye tıkla veya aşağıdan seç:'}
+              ${card.targetType === 'opponent_player' ? 'Hedef oyuncuyu seç:' : 'Parlayan kareye tıkla veya aşağıdan seç:'}
             </span>
           </div>
           <button id="btn-cancel-target" class="btn btn-sm btn-danger">İptal</button>

@@ -1,3 +1,4 @@
+import { graphicsControl } from '../scene/BoardView.js';
 import { PERK_BY_ID } from '../../../shared/cards.js';
 import { PHASES } from '../../../shared/protocol.js';
 
@@ -212,6 +213,7 @@ export class HudManager {
         </div>
 
         <div class="top-bar-group">
+          ${graphicsControl()}
           <button id="hud-btn-autocam" class="btn btn-sm glass" title="Hamlelerde kamerayı otomatik odakla">${this.autoCamera ? '🎯 Oto-Kamera' : '✋ Serbest'}</button>
           <button id="hud-btn-cam" class="btn btn-icon glass" title="Kamerayı Sıfırla (R)">🎥</button>
           <button id="hud-btn-mute" class="btn btn-icon glass" title="Ses Aç/Kapat">${this.muted ? '🔇' : '🔊'}</button>

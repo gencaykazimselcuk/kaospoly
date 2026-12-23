@@ -22,6 +22,7 @@ export class NetworkClient {
     if (this.socket) return;
     this.socket = io({
       transports: ['websocket', 'polling'],
+      tryAllTransports: true,
       reconnection: true,
       reconnectionDelay: 800,
       reconnectionAttempts: 20,
@@ -39,6 +40,10 @@ export class NetworkClient {
       } else if (this.roomCode && this.playerId && this.token) {
         this.rejoinRoom(this.roomCode, this.playerId, this.token).catch(() => {});
       }
+    });
+
+    this.socket.on('connect_error', () => {
+      this._emit('connection', { connected: false, failed: true });
     });
 
     this.socket.on('disconnect', () => {
