@@ -1,6 +1,18 @@
-import { COLOR_GROUPS } from '../../../shared/boardConfig.js';
+import { COLOR_GROUPS, RENT_MULTIPLIERS } from '../../../shared/boardConfig.js';
 import { PERK_BY_ID, PERK_CARDS, PENALTY_CARDS, CHAOS_EVENTS } from '../../../shared/cards.js';
 import { PHASES } from '../../../shared/protocol.js';
+import {
+  buildBountiesModalHtml,
+  buildCompaniesModalHtml,
+  buildMatchSummaryHtml,
+  buildRentBluffHtml,
+  buildRentDemandHtml,
+  buildSealedAuctionHtml,
+  buildSecretVoteHtml,
+  buildSplitOrStealHtml,
+  buildTakeoverHtml,
+  buildTreatiesModalHtml,
+} from './SocialModals.js';
 
 function esc(str) {
   return String(str ?? '')
@@ -10,7 +22,7 @@ function esc(str) {
     .replace(/"/g, '&quot;');
 }
 
-const RENT_MULTS = [1, 2.2, 4.2, 6.8, 10];
+const RENT_MULTS = RENT_MULTIPLIERS;
 
 export class Modals {
   constructor(modalRoot, toastRoot, callbacks) {
@@ -20,11 +32,22 @@ export class Modals {
 
     this.inspectedTileId = null;
     this.showTradeModal = false;
+    this.showTreatyModal = false;
+    this.showCompanyModal = false;
+    this.showBountyModal = false;
     this.showMyPropsModal = false;
     this.showHelpModal = false;
-    this.perkTargeting = null; // { perkIndex, perkId, card, validTileIds, validPlayerIds }
+    this.selectedBuyLevel = 0;
+    this.perkTargeting = null;
     this.lastState = null;
     this.myId = null;
+  }
+
+  triggerBetrayalFlash() {
+    const el = document.createElement('div');
+    el.className = 'betrayal-vignette';
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 1150);
   }
 
   showTurnSplash(text = '🎯 SENİN SIRAN!') {
@@ -115,16 +138,31 @@ export class Modals {
           return p.ownerId === myId && !p.mortgaged && t?.group !== 'transit' && p.level < 4;
         })
         .map(([id]) => Number(id));
+    } else if (card.targetType === 'opponent_built_property') {
+      validTileIds = Object.entries(props)
+        .filter(([, p]) => p.ownerId && p.ownerId !== myId && p.level > 0 && !p.shieldedTurns)
+        .map(([id]) => Number(id));
+    } else if (card.targetType === 'treaty_partner') {
+      const partnerIds = (state.treaties || [])
+        .filter((t) => t.status === 'active')
+        .map((t) => (t.fromPlayerId === myId ? t.toPlayerId : t.fromPlayerId));
+      validPlayerIds = [...new Set(partnerIds)];
+    } else if (card.targetType === 'swap_pair') {
+      // Let user pick an opponent property; server matches closest eligible own property within 25% value
+      validTileIds = Object.entries(props)
+        .filter(([, p]) => p.ownerId && p.ownerId !== myId && !p.shieldedTurns)
+        .map(([id]) => Number(id));
     } else if (card.targetType === 'opponent_player') {
       validPlayerIds = state.players.filter((p) => p.id !== myId && !p.bankrupt).map((p) => p.id);
     }
 
-    if (card.targetType !== 'opponent_player' && validTileIds.length === 0) {
+    const isPlayerTarget = card.targetType === 'opponent_player' || card.targetType === 'treaty_partner';
+    if (!isPlayerTarget && validTileIds.length === 0) {
       this.showToast({ category: 'error', emoji: '⚠️', title: 'Uygun Hedef Yok', description: `${card.name} için şu an seçilebilir uygun bir kare bulunmuyor.` });
       return;
     }
-    if (card.targetType === 'opponent_player' && validPlayerIds.length === 0) {
-      this.showToast({ category: 'error', emoji: '⚠️', title: 'Hedef Rakip Yok', description: 'Aktif rakip bulunamadı.' });
+    if (isPlayerTarget && validPlayerIds.length === 0) {
+      this.showToast({ category: 'error', emoji: '⚠️', title: 'Hedef Rakip Yok', description: 'Uygun aktif rakip bulunamadı.' });
       return;
     }
 
@@ -140,70 +178,99 @@ export class Modals {
   }
 
   openTrade() {
+    this.closeAll(false);
     this.showTradeModal = true;
-    this.inspectedTileId = null;
-    this.showMyPropsModal = false;
+    this.render(this.lastState, this.myId, { force: true });
+  }
+
+  openTreaties() {
+    this.closeAll(false);
+    this.showTreatyModal = true;
+    this.render(this.lastState, this.myId, { force: true });
+  }
+
+  openCompanies() {
+    this.closeAll(false);
+    this.showCompanyModal = true;
+    this.render(this.lastState, this.myId, { force: true });
+  }
+
+  openBounties() {
+    this.closeAll(false);
+    this.showBountyModal = true;
     this.render(this.lastState, this.myId, { force: true });
   }
 
   openMyProps() {
+    this.closeAll(false);
     this.showMyPropsModal = true;
-    this.inspectedTileId = null;
-    this.showTradeModal = false;
     this.render(this.lastState, this.myId, { force: true });
   }
 
   openHelp() {
+    this.closeAll(false);
     this.showHelpModal = true;
     this.render(this.lastState, this.myId, { force: true });
   }
 
-  closeAll() {
+  closeAll(doRender = true) {
     this.inspectedTileId = null;
     this.showTradeModal = false;
+    this.showTreatyModal = false;
+    this.showCompanyModal = false;
+    this.showBountyModal = false;
     this.showMyPropsModal = false;
     this.showHelpModal = false;
-    this.render(this.lastState, this.myId, { force: true });
+    if (doRender) this.render(this.lastState, this.myId, { force: true });
   }
 
   render(state, myId, { force = false } = {}) {
     this.lastState = state;
     this.myId = myId;
-    if (!state || state.phase === PHASES.LOBBY) {
-      return; // LobbyModal owns modalRoot during lobby
-    }
+    if (!state || state.phase === PHASES.LOBBY) return;
 
-    // Do NOT wipe an open interactive Trade or Help modal when background STATE_SYNC arrives
-    // (e.g. chat messages, emotes, or other players' rolls) unless game ended or auction started!
+    const blockingPhase = [
+      PHASES.GAME_OVER,
+      PHASES.AUCTION,
+      PHASES.SEALED_AUCTION,
+      PHASES.RENT_BLUFF,
+      PHASES.SECRET_VOTE,
+      PHASES.SPLIT_OR_STEAL,
+    ].includes(state.phase);
+
     if (
       !force &&
-      (this.showTradeModal || this.showHelpModal) &&
-      state.phase !== PHASES.GAME_OVER &&
-      state.phase !== PHASES.AUCTION
+      (this.showTradeModal || this.showTreatyModal || this.showCompanyModal || this.showBountyModal || this.showHelpModal) &&
+      !blockingPhase
     ) {
       return;
     }
 
     const parts = [];
 
-    // 1. Game Over Victory Modal
     if (state.phase === PHASES.GAME_OVER) {
-      parts.push(this._buildGameOverHtml(state));
-    }
-    // 2. Live Auction Modal
-    else if (state.phase === PHASES.AUCTION && state.auction) {
+      parts.push(buildMatchSummaryHtml(state, myId));
+    } else if (state.phase === PHASES.RENT_BLUFF && state.pendingBluff) {
+      parts.push(buildRentBluffHtml(state, myId));
+    } else if (state.phase === PHASES.SEALED_AUCTION && state.sealedAuction) {
+      parts.push(buildSealedAuctionHtml(state, myId));
+    } else if (state.phase === PHASES.SECRET_VOTE && state.secretVote) {
+      parts.push(buildSecretVoteHtml(state, myId));
+    } else if (state.phase === PHASES.SPLIT_OR_STEAL && state.splitOrSteal) {
+      parts.push(buildSplitOrStealHtml(state, myId));
+    } else if (state.phase === PHASES.AUCTION && state.auction) {
       parts.push(this._buildAuctionHtml(state, myId));
-    }
-    // 3. Buy Decision Floating Card (active player gets buttons; other players see live spectator card!)
-    else if (state.phase === PHASES.BUY_DECISION && state.pendingBuy) {
+    } else if (state.phase === PHASES.RENT_DEMAND && state.pendingRentDemand) {
+      parts.push(buildRentDemandHtml(state, myId));
+    } else if (state.phase === PHASES.TAKEOVER_DECISION && state.pendingTakeover) {
+      parts.push(buildTakeoverHtml(state, myId));
+    } else if (state.phase === PHASES.BUY_DECISION && state.pendingBuy) {
       if (state.pendingBuy.playerId === myId) {
         parts.push(this._buildBuyDecisionHtml(state));
       } else {
         parts.push(this._buildSpectatorBuyHtml(state));
       }
-    }
-    // 3b. Business Tour Floating Build Card when landing on own buildable property!
-    else if (state.phase === PHASES.TURN_ACTIONS && state.pendingBuild) {
+    } else if (state.phase === PHASES.TURN_ACTIONS && state.pendingBuild) {
       if (state.pendingBuild.playerId === myId) {
         parts.push(this._buildPendingBuildHtml(state));
       } else {
@@ -211,26 +278,24 @@ export class Modals {
       }
     }
 
-    // 4. Incoming Trade Offer Banner (floating bottom-right/center)
+    // Incoming Trade Offer Banner
     const incomingTrade = (state.pendingTrades || []).find((tr) => (tr.toPlayerId || tr.toId) === myId);
-    if (incomingTrade && state.phase !== PHASES.GAME_OVER) {
+    if (incomingTrade && !blockingPhase) {
       parts.push(this._buildIncomingTradeHtml(state, incomingTrade));
     }
 
-    // 5. Perk Target Picker Banner
     if (this.perkTargeting) {
       parts.push(this._buildTargetBannerHtml(state));
     }
 
-    // 6. On-demand overlays (Help, Trade Composer, My Properties, Tile Inspector)
-    if (this.showHelpModal) {
-      parts.push(this._buildHelpHtml(state));
-    } else if (this.showTradeModal) {
-      parts.push(this._buildTradeComposerHtml(state, myId));
-    } else if (this.showMyPropsModal) {
-      parts.push(this._buildMyPropsHtml(state, myId));
-    } else if (this.inspectedTileId !== null) {
-      parts.push(this._buildTileInspectorHtml(state, myId, this.inspectedTileId));
+    if (!blockingPhase) {
+      if (this.showHelpModal) parts.push(this._buildHelpHtml(state));
+      else if (this.showTradeModal) parts.push(this._buildTradeComposerHtml(state, myId));
+      else if (this.showTreatyModal) parts.push(buildTreatiesModalHtml(state, myId));
+      else if (this.showCompanyModal) parts.push(buildCompaniesModalHtml(state, myId));
+      else if (this.showBountyModal) parts.push(buildBountiesModalHtml(state, myId));
+      else if (this.showMyPropsModal) parts.push(this._buildMyPropsHtml(state, myId));
+      else if (this.inspectedTileId !== null) parts.push(this._buildTileInspectorHtml(state, myId, this.inspectedTileId));
     }
 
     this.modalRoot.innerHTML = parts.join('');
@@ -244,37 +309,55 @@ export class Modals {
     const bNames = state.boardConfig.buildingNames;
     const me = state.players.find((p) => p.id === pb.playerId);
     const groupColor = tile.group && COLOR_GROUPS[tile.group] ? COLOR_GROUPS[tile.group].hex : '#64748b';
-    const canAfford = (me?.money || 0) >= pb.discountedPrice;
-    const hasDiscount = pb.discountedPrice < pb.price;
+    const isTransit = tile.group === 'transit';
+    const selLvl = isTransit ? 0 : Math.min(3, Math.max(0, this.selectedBuyLevel || 0));
+
+    const options = isTransit
+      ? [{ lvl: 0, label: 'Durak', cost: pb.discountedPrice, rent: tile.baseRent }]
+      : [0, 1, 2, 3].map((lvl) => ({
+          lvl,
+          label: lvl === 0 ? 'Arsa' : bNames[lvl - 1],
+          cost: pb.discountedPrice + lvl * tile.buildCost,
+          rent: Math.round(tile.baseRent * RENT_MULTS[lvl]),
+        }));
+
+    const chosen = options.find((o) => o.lvl === selLvl) || options[0];
+    const canAfford = (me?.money || 0) >= chosen.cost;
+    const remaining = (me?.money || 0) - chosen.cost;
 
     return `
-      <div class="modal-floating-bottom glass-strong" style="border-color:${groupColor};">
-        <div class="deed-header" style="background:linear-gradient(135deg, ${groupColor}, rgba(15,23,42,0.88));">
+      <div class="modal-floating-bottom glass-strong" style="border-color:${groupColor};width:min(510px,calc(100vw - 24px));">
+        <div class="deed-header" style="background:linear-gradient(135deg, ${groupColor}, rgba(15,23,42,0.88));margin-bottom:8px;">
           <div>
-            <div style="font-size:0.72rem;opacity:0.85;text-transform:uppercase;letter-spacing:0.08em;">TAPU SÖZLÜĞÜ · #${pb.tileId}</div>
-            <div style="font-size:1.3rem;font-weight:900;">${esc(tile.name)}</div>
-            <div style="font-size:0.78rem;opacity:0.9;">${esc(tile.subtitle)}</div>
+            <div style="font-size:0.72rem;opacity:0.85;text-transform:uppercase;letter-spacing:0.08em;">TAPU & İNŞAAT · #${pb.tileId}</div>
+            <div style="font-size:1.25rem;font-weight:900;">${esc(tile.name)}</div>
+            <div style="font-size:0.76rem;opacity:0.9;">${esc(tile.subtitle)} · Gökdelen için tekrar in!</div>
           </div>
           <div style="text-align:right;">
-            ${hasDiscount ? `<div style="font-size:0.75rem;text-decoration:line-through;opacity:0.75;">${pb.price} ${esc(sym)}</div>` : ''}
-            <div style="font-size:1.45rem;font-weight:900;color:#fef08a;">${pb.discountedPrice} ${esc(sym)}</div>
-            ${hasDiscount ? `<div style="font-size:0.7rem;color:#7dd3fc;">🤝 -%25 İndirim</div>` : ''}
+            <div style="font-size:1.35rem;font-weight:900;color:#fef08a;">${chosen.cost} ${esc(sym)}</div>
+            <div style="font-size:0.72rem;opacity:0.88;">Kalan: ${remaining} ${esc(sym)}</div>
           </div>
         </div>
-        ${tile.group !== 'transit' ? `
-          <div class="deed-mini-rents">
-            <div class="deed-rent-pill">Arsa<strong>${tile.baseRent}${esc(sym)}</strong></div>
-            <div class="deed-rent-pill">${esc(bNames[0])}<strong>${Math.round(tile.baseRent * 2.2)}${esc(sym)}</strong></div>
-            <div class="deed-rent-pill">${esc(bNames[1])}<strong>${Math.round(tile.baseRent * 4.2)}${esc(sym)}</strong></div>
-            <div class="deed-rent-pill">${esc(bNames[3])}<strong>${Math.round(tile.baseRent * 10)}${esc(sym)}</strong></div>
+        ${!isTransit ? `
+          <div class="buy-level-grid">
+            ${options.map((o) => {
+              const ok = (me?.money || 0) >= o.cost;
+              return `
+                <button type="button" class="buy-lvl-btn ${o.lvl === selLvl ? 'selected' : ''}" data-lvl="${o.lvl}" ${ok ? '' : 'disabled'}>
+                  <span style="font-size:0.74rem;font-weight:800;">${esc(o.label)}</span>
+                  <strong style="font-size:0.86rem;color:#fde047;">${o.cost}${esc(sym)}</strong>
+                  <span style="font-size:0.68rem;color:#4ade80;">Kira: ${o.rent}${esc(sym)}</span>
+                </button>
+              `;
+            }).join('')}
           </div>
-        ` : `<div style="font-size:0.8rem;color:var(--text-muted);text-align:center;">Ulaşım Kirası: 1→${tile.baseRent}${esc(sym)} · 2→${tile.baseRent * 2}${esc(sym)} · 3→${tile.baseRent * 4}${esc(sym)} · 4→${tile.baseRent * 8}${esc(sym)}</div>`}
-        <div style="display:flex;gap:10px;margin-top:14px;">
-          <button id="btn-buy-prop" class="btn btn-emerald btn-lg" style="flex:1.2;" ${canAfford ? '' : 'disabled'}>
-            🏠 Satın Al (${pb.discountedPrice}${esc(sym)})
+        ` : ''}
+        <div style="display:flex;gap:10px;margin-top:12px;">
+          <button id="btn-buy-prop" data-lvl="${chosen.lvl}" class="btn btn-emerald btn-lg" style="flex:1.3;" ${canAfford ? '' : 'disabled'}>
+            🏠 ${esc(chosen.label)} Al (${chosen.cost}${esc(sym)})
           </button>
-          <button id="btn-decline-buy" class="btn btn-purple" style="flex:1;">
-            🔨 Açık Artırma
+          <button id="btn-decline-buy" class="btn btn-purple" style="flex:0.85;">
+            🔨 İhaleye Gönder
           </button>
         </div>
       </div>
@@ -768,9 +851,105 @@ export class Modals {
       btn.addEventListener('click', () => this.closeAll());
     });
 
-    // Buy decision
-    this.modalRoot.querySelector('#btn-buy-prop')?.addEventListener('click', () => this.cb.onBuyProperty());
-    this.modalRoot.querySelector('#btn-decline-buy')?.addEventListener('click', () => this.cb.onDeclineBuy());
+    // Buy-with-Level selector & buttons
+    this.modalRoot.querySelectorAll('.buy-lvl-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedBuyLevel = Number(btn.dataset.lvl) || 0;
+        this.render(state, myId, { force: true });
+      });
+    });
+    this.modalRoot.querySelector('#btn-buy-prop')?.addEventListener('click', (e) => {
+      const lvl = Number(e.currentTarget.dataset.lvl) || 0;
+      this.selectedBuyLevel = 0;
+      this.cb.onBuyProperty(lvl);
+    });
+    this.modalRoot.querySelector('#btn-decline-buy')?.addEventListener('click', () => {
+      this.selectedBuyLevel = 0;
+      this.cb.onDeclineBuy();
+    });
+
+    // Hostile Takeover
+    this.modalRoot.querySelector('#btn-hostile-takeover')?.addEventListener('click', () => this.cb.onHostileTakeover());
+    this.modalRoot.querySelector('#btn-decline-takeover')?.addEventListener('click', () => this.cb.onDeclineTakeover());
+
+    // Rent Demand & Bluff
+    this.modalRoot.querySelector('#btn-rent-normal')?.addEventListener('click', () => this.cb.onSubmitRentDemand('normal'));
+    this.modalRoot.querySelector('#btn-rent-double')?.addEventListener('click', () => this.cb.onSubmitRentDemand('double'));
+    this.modalRoot.querySelector('#btn-bluff-pay')?.addEventListener('click', () => this.cb.onRespondRentBluff('pay'));
+    this.modalRoot.querySelector('#btn-bluff-call')?.addEventListener('click', () => this.cb.onRespondRentBluff('call_bluff'));
+
+    // Sealed Auction
+    this.modalRoot.querySelector('#btn-sealed-submit')?.addEventListener('click', () => {
+      const amt = Number(this.modalRoot.querySelector('#sealed-real-inp')?.value) || 0;
+      this.cb.onSubmitSealedBid(amt);
+    });
+    this.modalRoot.querySelector('#btn-sealed-pass')?.addEventListener('click', () => this.cb.onSubmitSealedBid(0));
+    this.modalRoot.querySelector('#btn-sealed-fake')?.addEventListener('click', () => {
+      const amt = Number(this.modalRoot.querySelector('#sealed-fake-inp')?.value) || 0;
+      this.cb.onSubmitSealedFakeBid(amt);
+    });
+
+    // Secret Vote & Split or Steal
+    this.modalRoot.querySelectorAll('.btn-cast-vote').forEach((btn) => {
+      btn.addEventListener('click', () => this.cb.onCastVote(btn.dataset.opt));
+    });
+    this.modalRoot.querySelector('#btn-sos-split')?.addEventListener('click', () => this.cb.onDecideSplitOrSteal('split'));
+    this.modalRoot.querySelector('#btn-sos-steal')?.addEventListener('click', () => this.cb.onDecideSplitOrSteal('steal'));
+    this.modalRoot.querySelectorAll('.btn-sos-react').forEach((btn) => {
+      btn.addEventListener('click', () => this.cb.onReactSplitOrSteal(btn.dataset.em));
+    });
+
+    // Treaties & Betrayal
+    this.modalRoot.querySelector('#btn-send-treaty')?.addEventListener('click', () => {
+      this.cb.onProposeTreaty({
+        toPlayerId: this.modalRoot.querySelector('#trt-partner')?.value,
+        type: this.modalRoot.querySelector('#trt-type')?.value,
+        duration: Number(this.modalRoot.querySelector('#trt-dur')?.value) || 3,
+        amount: Number(this.modalRoot.querySelector('#trt-amt')?.value) || 200,
+        targetPlayerId: this.modalRoot.querySelector('#trt-target')?.value || null,
+      });
+      this.closeAll();
+    });
+    this.modalRoot.querySelectorAll('.btn-treaty-resp').forEach((btn) => {
+      btn.addEventListener('click', () => { this.cb.onRespondTreaty(btn.dataset.tid, btn.dataset.acc === '1'); this.closeAll(); });
+    });
+    this.modalRoot.querySelectorAll('.btn-betray-treaty').forEach((btn) => {
+      btn.addEventListener('click', () => { this.cb.onBetrayTreaty(btn.dataset.tid); this.closeAll(); });
+    });
+    this.modalRoot.querySelectorAll('.btn-repay-loan').forEach((btn) => {
+      btn.addEventListener('click', () => { this.cb.onRepayLoan(btn.dataset.tid); this.closeAll(); });
+    });
+
+    // Companies
+    this.modalRoot.querySelector('#btn-create-company')?.addEventListener('click', () => {
+      this.cb.onCreateCompany({
+        name: this.modalRoot.querySelector('#cmp-name')?.value,
+        partnerId: this.modalRoot.querySelector('#cmp-partner')?.value,
+        founderDeposit: Number(this.modalRoot.querySelector('#cmp-fdep')?.value) || 250,
+        partnerDeposit: Number(this.modalRoot.querySelector('#cmp-pdep')?.value) || 200,
+      });
+      this.closeAll();
+    });
+    this.modalRoot.querySelectorAll('.btn-buy-share').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.cb.onBuyCompanyShares({ companyId: btn.dataset.cid, sellerId: btn.dataset.seller, percent: 10 });
+        this.closeAll();
+      });
+    });
+
+    // Bounties
+    this.modalRoot.querySelector('#btn-place-bounty')?.addEventListener('click', () => {
+      this.cb.onPlaceBounty({
+        targetPlayerId: this.modalRoot.querySelector('#bnt-target')?.value,
+        mission: this.modalRoot.querySelector('#bnt-mission')?.value,
+        amount: Number(this.modalRoot.querySelector('#bnt-amt')?.value) || 200,
+        turns: Number(this.modalRoot.querySelector('#bnt-turns')?.value) || 3,
+      });
+      this.closeAll();
+    });
+
+    // Rematch
+    this.modalRoot.querySelector('#btn-rematch')?.addEventListener('click', () => this.cb.onRematch());
 
     // Business Tour quick build card
     this.modalRoot.querySelector('#btn-quick-build')?.addEventListener('click', (e) => {

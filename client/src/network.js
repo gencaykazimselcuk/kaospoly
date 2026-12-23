@@ -168,14 +168,22 @@ export class NetworkClient {
   addBot() { return this.request(EVENTS.ADD_BOT, {}); }
   removeBot(botId) { return this.request(EVENTS.REMOVE_BOT, { botId }); }
   updateBoardConfig(boardConfig) { return this.request(EVENTS.UPDATE_BOARD_CONFIG, { boardConfig }); }
+  updateRules(rules) { return this.request(EVENTS.UPDATE_RULES, { rules }); }
   startGame() { return this.request(EVENTS.START_GAME, {}); }
+  rematch() { return this.request(EVENTS.REMATCH, {}); }
 
   // Game action helpers
   rollDice() { return this.request(EVENTS.ROLL_DICE, {}); }
-  buyProperty() { return this.request(EVENTS.BUY_PROPERTY, {}); }
+  buyProperty(buildLevel = 0) { return this.request(EVENTS.BUY_PROPERTY, { buildLevel }); }
   declineBuy() { return this.request(EVENTS.DECLINE_BUY, {}); }
+  hostileTakeover() { return this.request(EVENTS.HOSTILE_TAKEOVER, {}); }
+  declineTakeover() { return this.request(EVENTS.DECLINE_TAKEOVER, {}); }
+  submitRentDemand(mode) { return this.request(EVENTS.RENT_DEMAND, { mode }); }
+  respondRentBluff(action) { return this.request(EVENTS.RENT_BLUFF_RESPOND, { action }); }
   auctionBid(amount) { return this.request(EVENTS.AUCTION_BID, { amount }); }
   auctionPass() { return this.request(EVENTS.AUCTION_PASS, {}); }
+  submitSealedBid(amount) { return this.request(EVENTS.SEALED_BID, { amount }); }
+  submitSealedFakeBid(amount) { return this.request(EVENTS.SEALED_FAKE_BID, { amount }); }
   buildHouse(tileId) { return this.request(EVENTS.BUILD_HOUSE, { tileId }); }
   sellHouse(tileId) { return this.request(EVENTS.SELL_HOUSE, { tileId }); }
   toggleMortgage(tileId) { return this.request(EVENTS.MORTGAGE_TOGGLE, { tileId }); }
@@ -185,6 +193,21 @@ export class NetworkClient {
   declareBankruptcy() { return this.request(EVENTS.DECLARE_BANKRUPTCY, {}); }
   proposeTrade(trade) { return this.request(EVENTS.PROPOSE_TRADE, trade); }
   respondTrade(tradeId, accept) { return this.request(EVENTS.RESPOND_TRADE, { tradeId, accept }); }
+
+  // v2 Social Systems
+  proposeTreaty(payload) { return this.request(EVENTS.PROPOSE_TREATY, payload); }
+  respondTreaty(treatyId, accept) { return this.request(EVENTS.RESPOND_TREATY, { treatyId, accept }); }
+  betrayTreaty(treatyId) { return this.request(EVENTS.BETRAY_TREATY, { treatyId }); }
+  repayLoan(treatyId) { return this.request(EVENTS.REPAY_LOAN, { treatyId }); }
+  createCompany(payload) { return this.request(EVENTS.CREATE_COMPANY, payload); }
+  buyCompanyShares(payload) { return this.request(EVENTS.COMPANY_BUY_SHARES, payload); }
+  companyBuyProperty(payload) { return this.request(EVENTS.COMPANY_BUY_PROPERTY, payload); }
+  companyBuild(payload) { return this.request(EVENTS.COMPANY_BUILD, payload); }
+  placeBounty(payload) { return this.request(EVENTS.PLACE_BOUNTY, payload); }
+  castVote(optionId) { return this.request(EVENTS.CAST_VOTE, { optionId }); }
+  decideSplitOrSteal(choice) { return this.request(EVENTS.SPLIT_STEAL_DECIDE, { choice }); }
+  reactSplitOrSteal(emoji) { return this.request(EVENTS.SPLIT_STEAL_REACT, { emoji }); }
+
   sendChat(text) { return this.request(EVENTS.SEND_CHAT, { text }); }
   sendEmote(emoteId) { return this.request(EVENTS.SEND_EMOTE, { emoteId }); }
 }

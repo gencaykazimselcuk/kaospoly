@@ -63,9 +63,18 @@ export class HudManager {
     const isMyTurn = Boolean(cur && cur.id === myId && !cur.bankrupt);
     const sym = state.boardConfig.currencySymbol;
 
+    const crisisPillHtml = state.crisis && state.crisis.stage !== 'normal'
+      ? `<span class="pill glass chaos-banner-pill" title="${esc(state.crisis.label)}">${state.crisis.suddenDeath ? '☠️' : '📉'} ${esc(state.crisis.label)}</span>`
+      : '';
+
+    const victoryThreatHtml = state.victoryThreat
+      ? `<div class="victory-threat-bar">⚠️ ${esc(state.victoryThreat.playerName.toUpperCase())} ${esc(state.victoryThreat.label)} ZAFERİNE ÇOK YAKIN! 1 tur korursa kazanacak!</div>`
+      : '';
+
+    const pendingTreatiesCount = (state.treaties || []).filter((t) => t.status === 'pending' && t.toPlayerId === myId).length;
+
     const myOwnedProps = Object.entries(state.properties || {})
       .filter(([, prop]) => prop.ownerId === myId);
-
     const activeChaosHtml = (state.activeChaos || []).map((c) => `
       <span class="pill glass chaos-banner-pill" title="${esc(c.name)}">
         ${esc(c.emoji || '⚡')} ${esc(c.name)} (${c.turnsLeft}t)
@@ -96,6 +105,10 @@ export class HudManager {
       if (p.buffs?.haggler) tags.push(`<span class="mini-tag gold">🤝 -%25</span>`);
       if (p.buffs?.garnishedBy) tags.push(`<span class="mini-tag warn">💼 Hacizli</span>`);
       if (p.badges?.length) tags.push(`<span class="mini-tag nft">📉 ${esc(p.badges[0])}</span>`);
+      const bountyAmt = (state.bounties || []).filter((b) => b.targetPlayerId === p.id).reduce((s, b) => s + b.amount, 0);
+      if (bountyAmt > 0) tags.push(`<span class="mini-tag warn">🎯 Ödül: ${bountyAmt}${esc(sym)}</span>`);
+      if (state.victoryThreat?.playerId === p.id) tags.push(`<span class="mini-tag gold">⚠️ ZAFERE YAKIN!</span>`);
+      if (p.targetShieldTurns > 0) tags.push(`<span class="mini-tag buff">🛡️ Koruma</span>`);
       if (p.bankrupt) tags.push(`<span class="mini-tag warn">💀 İFLAS</span>`);
       if (!p.connected && !p.isBot) tags.push(`<span class="mini-tag warn">⚡ Kopuk</span>`);
 
@@ -145,8 +158,9 @@ export class HudManager {
             const canUseNow = !isPassive && isMyTurn &&
               (state.phase === PHASES.WAITING_ROLL || state.phase === PHASES.TURN_ACTIONS) &&
               !(card.timing === 'before_roll' && state.phase !== PHASES.WAITING_ROLL);
+            const rarity = card.rarity || 'normal';
             return `
-              <button class="perk-chip ${isPassive ? 'passive' : ''}" data-perk-idx="${i}" data-perk-id="${esc(perkId)}"
+              <button class="perk-chip rarity-${esc(rarity)} ${isPassive ? 'passive' : ''}" data-perk-idx="${i}" data-perk-id="${esc(perkId)}"
                 title="${esc(card.shortDesc)}" ${canUseNow ? '' : 'disabled'}>
                 <span>${esc(card.emoji)}</span>
                 <span>${esc(card.name)}</span>
@@ -170,6 +184,7 @@ export class HudManager {
     const remSecInit = state.turnExpiresAt ? Math.max(0, Math.ceil((state.turnExpiresAt - Date.now()) / 1000)) : 25;
 
     this.rootEl.innerHTML = `
+      ${victoryThreatHtml}
       <div class="top-bar">
         <div class="top-bar-group">
           <span class="pill glass brand-pill">KAOSPOLY</span>
@@ -191,6 +206,7 @@ export class HudManager {
               <span class="turn-timer-track"><span id="hud-turn-fill" class="turn-timer-fill"></span></span>
             </span>
           ` : ''}
+          ${crisisPillHtml}
           ${activeChaosHtml}
           ${taxmanHtml}
         </div>
@@ -238,8 +254,11 @@ export class HudManager {
           ${canEndTurn ? `<button id="act-end-turn" class="btn btn-emerald btn-lg">⏭️ ${state.autoEndAt ? 'Hemen Geç (Oto...)' : 'Turu Bitir'}</button>` : ''}
           ${inDebt ? `<span class="mini-tag warn" style="font-size:0.84rem;padding:6px 10px;">⚠️ Borçtasın! Mülkünü ipotek et veya iflas et.</span>` : ''}
           ${inDebt ? `<button id="act-bankrupt" class="btn btn-danger">💀 İflas Et</button>` : ''}
-          ${canTrade ? `<button id="act-trade" class="btn btn-purple">🤝 Takas</button>` : ''}
-          ${myOwnedProps.length > 0 ? `<button id="act-my-props" class="btn">🏙️ Mülklerim (${myOwnedProps.length})</button>` : ''}
+          ${canTrade ? `<button id="act-trade" class="btn btn-purple btn-sm">🤝 Takas</button>` : ''}
+          ${canTrade && state.rules?.treatiesEnabled !== false ? `<button id="act-treaties" class="btn btn-sm">📜 Anlaşma${pendingTreatiesCount ? ` (${pendingTreatiesCount}!)` : ''}</button>` : ''}
+          ${canTrade && state.rules?.companiesEnabled !== false ? `<button id="act-companies" class="btn btn-sm">🏢 Şirket</button>` : ''}
+          ${canTrade && state.rules?.bountiesEnabled !== false ? `<button id="act-bounties" class="btn btn-sm btn-danger">🎯 Ödül</button>` : ''}
+          ${myOwnedProps.length > 0 ? `<button id="act-my-props" class="btn btn-sm">🏙️ Mülkler (${myOwnedProps.length})</button>` : ''}
           ${!isMyTurn && state.phase !== PHASES.GAME_OVER && state.phase !== PHASES.AUCTION
             ? `<span style="font-size:0.86rem;color:var(--text-muted);padding:0 10px;">⏳ <strong style="color:${esc(cur?.color || '#fff')};">${esc(cur?.name || 'Rakip')}</strong> hamlesini yapıyor...</span>`
             : ''
@@ -291,6 +310,9 @@ export class HudManager {
     this.rootEl.querySelector('#act-end-turn')?.addEventListener('click', () => this.cb.onEndTurn());
     this.rootEl.querySelector('#act-bankrupt')?.addEventListener('click', () => this.cb.onDeclareBankruptcy());
     this.rootEl.querySelector('#act-trade')?.addEventListener('click', () => this.cb.onOpenTrade());
+    this.rootEl.querySelector('#act-treaties')?.addEventListener('click', () => this.cb.onOpenTreaties?.());
+    this.rootEl.querySelector('#act-companies')?.addEventListener('click', () => this.cb.onOpenCompanies?.());
+    this.rootEl.querySelector('#act-bounties')?.addEventListener('click', () => this.cb.onOpenBounties?.());
     this.rootEl.querySelector('#act-my-props')?.addEventListener('click', () => this.cb.onOpenMyProps());
 
     this.rootEl.querySelectorAll('.player-card').forEach((el) => {

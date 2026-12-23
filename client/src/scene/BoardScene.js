@@ -1286,8 +1286,9 @@ export class BoardScene {
       if (rt.level > 0) tileBuildingsMap.set(rt.tileId, rt.level);
 
       const owner = rt.ownerId ? playersById.get(rt.ownerId) : null;
-      if (owner) {
-        const col = owner.color || '#facc15';
+      const comp = rt.companyId ? (state.companies || []).find((c) => c.id === rt.companyId) : null;
+      if (comp || owner) {
+        const col = comp?.color || owner?.color || '#facc15';
         rec.ownerStrip.visible = true;
         rec.ownerStripMat.color.set(col);
         rec.ownerStripMat.emissive.set(col);
@@ -1311,6 +1312,18 @@ export class BoardScene {
 
     // 4. Live Kaos Pot coin pile
     this._updateKaosPot(state.pot ?? 0, currency);
+
+    // 4b. Alt-Victory Threat golden highlight when no manual perk targeting is active
+    if (this._highlightedTiles.size === 0) {
+      const threatIds = new Set(state.victoryThreat?.tileIds || []);
+      for (const rec of this._tileRecords) {
+        const isThreat = threatIds.has(rec.id);
+        rec.selectFrame.visible = isThreat;
+        if (isThreat && rec.selectFrame.userData?.mat) {
+          rec.selectFrame.userData.mat.color.set('#facc15');
+        }
+      }
+    }
 
     // 5. Subtle global chaos atmosphere lighting shift
     const chaosList = Array.isArray(state.activeChaos)
@@ -1366,7 +1379,24 @@ export class BoardScene {
       return;
     }
 
-    // 2. Teleport pawn animation hints
+    // 2. Hostile takeover / Betrayal / Crisis VFX
+    if (type === 'hostile_takeover' || vfx === 'takeover') {
+      this._effects.playConfetti(pos);
+      this._effects.playSealStamp(pos);
+      this._triggerShake(0.28, 0.35);
+      return;
+    }
+    if (type === 'betrayal' || vfx === 'betrayal') {
+      this._triggerShake(0.42, 0.45);
+      this._effects.playDemolition(pos);
+      return;
+    }
+    if (type === 'economic_crisis') {
+      this._triggerShake(0.35, 0.55);
+      return;
+    }
+
+    // 2b. Teleport pawn animation hints
     if (type === 'teleport' || vfx === 'ufo' || vfx === 'teleport' || evt.cardId === 'ufo_teleport' || evt.cardId === 'secret_tunnel') {
       if (evt.playerId && typeof primaryTile === 'number') {
         this._pieces.triggerTeleport(evt.playerId, primaryTile);

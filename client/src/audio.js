@@ -438,6 +438,48 @@ export class SoundFX {
     this.playPenalty();
   }
 
+  playCrisisHorn() {
+    const ctx = this._canPlay();
+    if (!ctx) return;
+    this._tone(ctx, { type: 'sawtooth', start: 0.0, freq: 146.83, freqEnd: 138.59, duration: 0.55, gain: 0.18, filterFreq: 700 });
+    this._tone(ctx, { type: 'sawtooth', start: 0.05, freq: 220, freqEnd: 207.65, duration: 0.5, gain: 0.12, filterFreq: 900 });
+    this._noise(ctx, { start: 0.0, duration: 0.45, gain: 0.14, filterType: 'lowpass', freq: 360 });
+  }
+
+  playBluffTension() {
+    const ctx = this._canPlay();
+    if (!ctx) return;
+    [0.0, 0.22, 0.44].forEach((t) => {
+      this._tone(ctx, { type: 'sine', start: t, freq: 92, freqEnd: 56, duration: 0.12, gain: 0.24, attack: 0.005 });
+    });
+    this._tone(ctx, { type: 'triangle', start: 0.0, freq: 311.13, freqEnd: 329.63, duration: 0.6, gain: 0.09 });
+  }
+
+  playCardFlip() {
+    const ctx = this._canPlay();
+    if (!ctx) return;
+    this._noise(ctx, { start: 0.0, duration: 0.05, gain: 0.18, filterType: 'bandpass', freq: 2600, q: 2.2 });
+    this._tone(ctx, { type: 'sine', start: 0.04, freq: 880, freqEnd: 1320, duration: 0.16, gain: 0.14 });
+  }
+
+  playBetrayal() {
+    const ctx = this._canPlay();
+    if (!ctx) return;
+    // Dramatic betrayal sting + snake hiss
+    this._tone(ctx, { type: 'sawtooth', start: 0.0, freq: 466.16, duration: 0.18, gain: 0.18, filterFreq: 1800 });
+    this._tone(ctx, { type: 'sawtooth', start: 0.14, freq: 329.63, freqEnd: 233.08, duration: 0.45, gain: 0.20, filterFreq: 1100 });
+    this._noise(ctx, { start: 0.06, duration: 0.32, gain: 0.16, filterType: 'highpass', freq: 3200 });
+  }
+
+  playTakeover() {
+    const ctx = this._canPlay();
+    if (!ctx) return;
+    this._tone(ctx, { type: 'sine', start: 0.0, freq: 180, freqEnd: 65, duration: 0.18, gain: 0.28, attack: 0.003 });
+    [392, 493.88, 587.33, 783.99].forEach((f, i) => {
+      this._tone(ctx, { type: 'triangle', start: 0.08 + i * 0.06, freq: f, duration: 0.24, gain: 0.16 });
+    });
+  }
+
   dispose() {
     if (typeof window !== 'undefined') {
       window.removeEventListener('pointerdown', this._onGesture);

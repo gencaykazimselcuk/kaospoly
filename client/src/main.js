@@ -120,6 +120,20 @@ const lobby = new LobbyModal(modalRoot, {
       })
       .catch(() => {});
   },
+  onUpdateRules: (rules) => {
+    soundFX.playClick();
+    net.updateRules(rules)
+      .then(() => {
+        modals.showToast({
+          category: 'info',
+          emoji: '⚙️',
+          title: 'Oda Kuralları Güncellendi!',
+          description: `Aktif mod: ${String(rules.modeId || 'chaos').toUpperCase()}`,
+          durationMs: 2400,
+        });
+      })
+      .catch(() => {});
+  },
   onStartGame: () => {
     soundFX.playWin();
     net.startGame().catch(() => {});
@@ -168,6 +182,18 @@ const hud = new HudManager(hudRoot, {
     soundFX.playClick();
     modals.openTrade();
   },
+  onOpenTreaties: () => {
+    soundFX.playClick();
+    modals.openTreaties();
+  },
+  onOpenCompanies: () => {
+    soundFX.playClick();
+    modals.openCompanies();
+  },
+  onOpenBounties: () => {
+    soundFX.playClick();
+    modals.openBounties();
+  },
   onOpenMyProps: () => {
     soundFX.playClick();
     modals.openMyProps();
@@ -190,13 +216,80 @@ const modals = new Modals(modalRoot, toastRoot, {
     soundFX.playPerk();
     net.usePerk(perkIndex, target).catch(() => {});
   },
-  onBuyProperty: () => {
+  onBuyProperty: (buildLevel = 0) => {
     soundFX.playBuy();
-    net.buyProperty().catch(() => {});
+    net.buyProperty(buildLevel).catch(() => {});
   },
   onDeclineBuy: () => {
     soundFX.playClick();
     net.declineBuy().catch(() => {});
+  },
+  onHostileTakeover: () => {
+    soundFX.playTakeover();
+    net.hostileTakeover().catch(() => {});
+  },
+  onDeclineTakeover: () => {
+    soundFX.playClick();
+    net.declineTakeover().catch(() => {});
+  },
+  onSubmitRentDemand: (mode) => {
+    soundFX.playClick();
+    net.submitRentDemand(mode).catch(() => {});
+  },
+  onRespondRentBluff: (action) => {
+    soundFX.playCardFlip();
+    net.respondRentBluff(action).catch(() => {});
+  },
+  onSubmitSealedBid: (amount) => {
+    soundFX.playAuctionBid();
+    net.submitSealedBid(amount).catch(() => {});
+  },
+  onSubmitSealedFakeBid: (amount) => {
+    soundFX.playClick();
+    net.submitSealedFakeBid(amount).catch(() => {});
+  },
+  onCastVote: (opt) => {
+    soundFX.playClick();
+    net.castVote(opt).catch(() => {});
+  },
+  onDecideSplitOrSteal: (choice) => {
+    soundFX.playCardFlip();
+    net.decideSplitOrSteal(choice).catch(() => {});
+  },
+  onReactSplitOrSteal: (emoji) => {
+    net.reactSplitOrSteal(emoji).catch(() => {});
+  },
+  onProposeTreaty: (payload) => {
+    soundFX.playClick();
+    net.proposeTreaty(payload).catch(() => {});
+  },
+  onRespondTreaty: (tid, accept) => {
+    soundFX.playClick();
+    net.respondTreaty(tid, accept).catch(() => {});
+  },
+  onBetrayTreaty: (tid) => {
+    soundFX.playBetrayal();
+    net.betrayTreaty(tid).catch(() => {});
+  },
+  onRepayLoan: (tid) => {
+    soundFX.playCashCount();
+    net.repayLoan(tid).catch(() => {});
+  },
+  onCreateCompany: (payload) => {
+    soundFX.playBuy();
+    net.createCompany(payload).catch(() => {});
+  },
+  onBuyCompanyShares: (payload) => {
+    soundFX.playCashCount();
+    net.buyCompanyShares(payload).catch(() => {});
+  },
+  onPlaceBounty: (payload) => {
+    soundFX.playCrisisHorn();
+    net.placeBounty(payload).catch(() => {});
+  },
+  onRematch: () => {
+    soundFX.playWin();
+    net.rematch().catch(() => {});
   },
   onAuctionBid: (amount) => {
     soundFX.playAuctionBid();
@@ -289,6 +382,27 @@ net.on('event', (evt) => {
       });
       break;
     }
+    case 'economic_crisis':
+      soundFX.playCrisisHorn();
+      break;
+    case 'rent_bluff_started':
+      soundFX.playBluffTension();
+      maybeFocusTile(evt.tileId);
+      break;
+    case 'rent_bluff_resolved':
+      soundFX.playCardFlip();
+      break;
+    case 'hostile_takeover':
+      soundFX.playTakeover();
+      maybeFocusTile(evt.tileId);
+      break;
+    case 'betrayal':
+      soundFX.playBetrayal();
+      modals.triggerBetrayalFlash();
+      break;
+    case 'victory_threat':
+      soundFX.playCrisisHorn();
+      break;
     case 'turn_changed':
       if (evt.playerId === net.playerId) {
         soundFX.playYourTurn();

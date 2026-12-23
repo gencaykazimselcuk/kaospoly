@@ -3,8 +3,10 @@ import {
   MAX_PLAYERS,
   PAWN_STYLES,
   PLAYER_COLORS,
+  SLOGAN,
   createDefaultBoardConfig,
 } from '../../../shared/boardConfig.js';
+import { GAME_MODES } from '../../../shared/rulesConfig.js';
 
 const PRESETS = {
   default: () => createDefaultBoardConfig(),
@@ -91,7 +93,7 @@ function esc(str) {
 }
 
 export class LobbyModal {
-  constructor(rootEl, { onCreateRoom, onJoinRoom, onUpdatePlayer, onAddBot, onRemoveBot, onUpdateBoardConfig, onStartGame, onLeaveRoom, onCopyInvite }) {
+  constructor(rootEl, { onCreateRoom, onJoinRoom, onUpdatePlayer, onAddBot, onRemoveBot, onUpdateBoardConfig, onUpdateRules, onStartGame, onLeaveRoom, onCopyInvite }) {
     this.rootEl = rootEl;
     this.cb = {
       onCreateRoom,
@@ -100,6 +102,7 @@ export class LobbyModal {
       onAddBot,
       onRemoveBot,
       onUpdateBoardConfig,
+      onUpdateRules,
       onStartGame,
       onLeaveRoom,
       onCopyInvite,
@@ -151,8 +154,9 @@ export class LobbyModal {
         <div class="modal-card narrow glass-strong">
           <div>
             <div class="hero-title">KAOSPOLY 3D</div>
+            <div style="font-size:0.8rem;font-weight:900;letter-spacing:0.14em;color:#facc15;margin-top:4px;">"${esc(SLOGAN)}"</div>
             <p class="hero-sub" style="margin-top:6px;">
-              2–8 kişilik online 3D masa oyunu. Absürt cezalar, taktiksel ödül kartları, canlı açık artırma ve tamamen özelleştirilebilir şehirler!
+              2–8 kişilik ekonomik savaş, blöf, ihanet, gizli anlaşmalar ve 3D mülk ele geçirme oyunu!
             </p>
           </div>
 
@@ -231,14 +235,17 @@ export class LobbyModal {
               </span>
               <button id="btn-copy-invite" class="btn btn-sm">🔗 Davet Linki Kopyala</button>
             </div>
-            <div style="display:flex;gap:8px;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button id="tab-players" class="btn btn-sm ${this.tab === 'players' ? 'btn-primary' : ''}">👥 Oyuncular (${state.players.length}/${MAX_PLAYERS})</button>
-              <button id="tab-board" class="btn btn-sm ${this.tab === 'board' ? 'btn-primary' : ''}">🗺️ Tahtayı Özelleştir</button>
+              <button id="tab-rules" class="btn btn-sm ${this.tab === 'rules' ? 'btn-primary' : ''}">⚙️ Mod & Kurallar</button>
+              <button id="tab-board" class="btn btn-sm ${this.tab === 'board' ? 'btn-primary' : ''}">🗺️ Tahta</button>
               <button id="btn-leave-room" class="btn btn-sm btn-danger" title="Odadan Çık">✕</button>
             </div>
           </div>
 
-          ${this.tab === 'players' ? this._buildPlayersTabHtml(state, me, isHost) : this._buildBoardTabHtml(isHost)}
+          ${this.tab === 'players'
+            ? this._buildPlayersTabHtml(state, me, isHost)
+            : (this.tab === 'rules' ? this._buildRulesTabHtml(state, isHost) : this._buildBoardTabHtml(isHost))}
 
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid var(--glass-border);padding-top:14px;">
             <div style="font-size:0.84rem;color:var(--text-muted);">
@@ -267,6 +274,10 @@ export class LobbyModal {
       this.tab = 'players';
       this._renderRoomLobby(state, myId);
     });
+    this.rootEl.querySelector('#tab-rules')?.addEventListener('click', () => {
+      this.tab = 'rules';
+      this._renderRoomLobby(state, myId);
+    });
     this.rootEl.querySelector('#tab-board').addEventListener('click', () => {
       this.tab = 'board';
       this.draftBoard = JSON.parse(JSON.stringify(state.boardConfig));
@@ -280,9 +291,74 @@ export class LobbyModal {
 
     if (this.tab === 'players') {
       this._bindPlayersTab(state, me, isHost);
+    } else if (this.tab === 'rules') {
+      this._bindRulesTab(state, isHost);
     } else {
       this._bindBoardTab(isHost);
     }
+  }
+
+  _buildRulesTabHtml(state, isHost) {
+    const r = state.rules || state.boardConfig.rules || {};
+    const dis = isHost ? '' : 'disabled';
+    const toggles = [
+      ['economicCrisis', '📉 Ekonomik Kriz & Ani Ölüm'],
+      ['bluffEnabled', '🎭 Kira Blöfü Sistemi'],
+      ['betrayalEnabled', '🐍 İhanet Sistemi'],
+      ['treatiesEnabled', '📜 Gizli Anlaşmalar & Borç'],
+      ['hostileTakeoverEnabled', '🏴 Zorla Mülk Ele Geçirme'],
+      ['sealedAuctionEnabled', '🔒 Gizli İhale + Sahte Teklif'],
+      ['companiesEnabled', '🏢 Ortak Şirket & Hisse'],
+      ['bountiesEnabled', '🎯 Gizli Ödül Koyma'],
+      ['altVictoryEnabled', '🏆 Alternatif Zafer Koşulları'],
+    ];
+    return `
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <div class="section-label">Hazır Oyun Modları</div>
+        <div class="grid-2">
+          ${Object.values(GAME_MODES).map((m) => `
+            <button type="button" class="mode-card ${r.modeId === m.id ? 'selected' : ''}" data-mode="${m.id}" ${dis}>
+              <div style="font-weight:900;font-size:0.95rem;">${m.emoji} ${esc(m.name)}</div>
+              <div style="font-size:0.76rem;color:var(--text-muted);margin-top:3px;">${esc(m.description)}</div>
+            </button>
+          `).join('')}
+        </div>
+        <div class="grid-3">
+          ${toggles.map(([key, label]) => `
+            <label class="trade-pick-chip" style="justify-content:space-between;padding:8px 10px;">
+              <span>${label}</span>
+              <input type="checkbox" class="rule-toggle" data-key="${key}" ${r[key] !== false ? 'checked' : ''} ${dis} />
+            </label>
+          `).join('')}
+        </div>
+        <div class="grid-3">
+          <label style="font-size:0.76rem;color:var(--text-muted);">Başlangıç (₺)<input id="rl-start" type="number" value="${r.startMoney ?? 1000}" min="500" max="10000" style="width:100%;margin-top:3px;" ${dis} /></label>
+          <label style="font-size:0.76rem;color:var(--text-muted);">Kira Çarpanı<input id="rl-rent" type="number" step="0.1" value="${r.rentMultiplier ?? 1}" min="0.5" max="3" style="width:100%;margin-top:3px;" ${dis} /></label>
+          <label style="font-size:0.76rem;color:var(--text-muted);">Maks. Tur (0=Sınırsız)<input id="rl-maxr" type="number" value="${r.maxRounds ?? 0}" min="0" max="100" style="width:100%;margin-top:3px;" ${dis} /></label>
+        </div>
+        ${isHost ? `<div style="display:flex;justify-content:flex-end;"><button id="btn-save-rules" class="btn btn-primary">💾 Kuralları Kaydet</button></div>` : ''}
+      </div>
+    `;
+  }
+
+  _bindRulesTab(state, isHost) {
+    if (!isHost) return;
+    this.rootEl.querySelectorAll('.mode-card').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = GAME_MODES[btn.dataset.mode];
+        if (mode) this.cb.onUpdateRules?.({ modeId: mode.id, ...mode.rules });
+      });
+    });
+    this.rootEl.querySelector('#btn-save-rules')?.addEventListener('click', () => {
+      const next = { ...(state.rules || {}) };
+      this.rootEl.querySelectorAll('.rule-toggle').forEach((inp) => {
+        next[inp.dataset.key] = inp.checked;
+      });
+      next.startMoney = Number(this.rootEl.querySelector('#rl-start')?.value) || next.startMoney;
+      next.rentMultiplier = Number(this.rootEl.querySelector('#rl-rent')?.value) || next.rentMultiplier;
+      next.maxRounds = Number(this.rootEl.querySelector('#rl-maxr')?.value) || 0;
+      this.cb.onUpdateRules?.(next);
+    });
   }
 
   _buildPlayersTabHtml(state, me, isHost) {
